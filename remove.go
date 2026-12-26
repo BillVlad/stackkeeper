@@ -105,7 +105,7 @@ func (a *app) removeStack(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	s := stream{w}
 	status := "Failed"
-	if a.step(ctx, s, "compose", "-f", path, "-p", item.Project, "down") && ctx.Err() == nil {
+	if a.step(ctx, s, item.compose("-p", item.Project, "down")...) && ctx.Err() == nil {
 		status = "Archive failed after down"
 		after, statErr := root.Lstat(name)
 		if statErr == nil && os.SameFile(before, after) {

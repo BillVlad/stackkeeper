@@ -61,10 +61,10 @@ select{background:white;border:1px solid #ced8e1;padding:8px;border-radius:8px;c
 .start{color:#08745c}
 .stop,.dead{color:#b63333}
 #viewer{width:min(1060px,96vw);max-width:96vw;max-height:96dvh}
-#output{height:60dvh;max-height:none;line-height:1.55;margin-bottom:0}
+#matches,#output{height:60dvh;max-height:none;line-height:1.55;margin-bottom:0}
 #live{margin-right:auto;color:#08745c;font-weight:600}
 td span{white-space:nowrap}
-@media(max-width:720px){.controls .edit{margin-left:0}#language{margin-left:0;font-size:13px}nav{gap:4px}nav button{font-size:13px;padding:8px}#output{font-size:12px}}
+@media(max-width:720px){.controls .edit{margin-left:0}#language{margin-left:0;font-size:13px}nav{gap:4px}nav button{font-size:13px;padding:8px}#matches,#output{font-size:12px}}
 #creator{width:min(780px,96vw);max-width:96vw;max-height:94dvh}
 #createForm{text-align:left;margin:0}
 #createForm label{display:block;font-weight:600;margin:14px 0 6px}
@@ -127,3 +127,8 @@ dialog:has(form button:disabled) .modalStop{display:block}
  #search::placeholder{color:#adc0d3}
  #removeError{color:#ff9999}
 }
+
+[hidden]{display:none!important}
+td .controls{margin:0}td a{color:inherit}.info small{display:inline-block;margin:4px}
+
+#dockerRun{width:100%;min-height:5em}#checks,#flags{flex-wrap:wrap}#matches{white-space:pre-wrap}

@@ -30,6 +30,8 @@ type session struct {
 	signed  bool
 }
 type app struct {
+	readOnly         bool
+	remote           map[string]manifest
 	active           *operation
 	root, self, user string
 	hash             []byte
@@ -62,6 +64,8 @@ func main() {
 	}
 	var err error
 	a.root, err = canonical(os.Getenv("STACKS_DIR"))
+	check(err)
+	a.readOnly, err = strconv.ParseBool(env("READ_ONLY", "false"))
 	check(err)
 	a.secure, err = strconv.ParseBool(env("SESSION_SECURE", "false"))
 	check(err)
@@ -227,7 +231,16 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if a.readOnly {
+		switch route {
+		case "POST /api/create", "POST /api/remove", "POST /api/compose", "POST /api/archive", "POST /api/proxy":
+			http.Error(w, "Read-only", 403)
+			return
+		}
+	}
 	switch route {
+	case "GET /api/external":
+		a.external(w, r)
 	case "GET /api/operation", "POST /api/cancel":
 		a.operationStatus(w, r)
 	case "GET /api/archive", "POST /api/archive":
@@ -235,8 +248,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/proxy", "POST /api/proxy":
 		a.proxy(w, r)
 	case "GET /":
-		page(w, "index.html", s)
-	case "GET /app.js", "GET /style.css", "GET /language.js", "GET /terminal.js", "GET /management.js":
+		page(w, "index.html", s, a.readOnly)
+	case "GET /convert.js", "GET /app.js", "GET /style.css", "GET /language.js", "GET /terminal.js", "GET /management.js":
 		http.FileServer(http.FS(assets)).ServeHTTP(w, withWebPath(r))
 	case "POST /logout":
 		a.issue(w, id, false)
@@ -252,6 +265,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.disk(r.Context(), w)
 	case "GET /api/logs":
 		a.logs(w, r, id, s)
+	case "POST /api/check":
+		a.checkImages(w, r)
 	case "POST /api/run":
 		a.run(w, r)
 	case "POST /api/create":
@@ -265,8 +280,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func withWebPath(r *http.Request) *http.Request { r.URL.Path = "/web" + r.URL.Path; return r }
-func page(w http.ResponseWriter, file string, s session) {
+func page(w http.ResponseWriter, file string, s session, ro ...bool) {
 	data, _ := assets.ReadFile("web/" + file)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprint(w, strings.ReplaceAll(string(data), "@csrf@", s.csrf))
+	html := strings.ReplaceAll(string(data), "@readonly@", strconv.FormatBool(len(ro) > 0 && ro[0]))
+	fmt.Fprint(w, strings.ReplaceAll(html, "@csrf@", s.csrf))
 }

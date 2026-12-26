@@ -59,4 +59,13 @@ esac
 	if string(data) != updated || info.Mode().Perm() != 0600 || len(files) != 1 {
 		t.Fatal("unexpected file content, permissions or temporary files")
 	}
+	form.Set("file", "env")
+	form.Set("version", "missing")
+	save("KEY=value", 204)
+	save("KEY=other", 409)
+	form.Set("version", revision(".env", []byte("KEY=value")))
+	save("", 204)
+	must(os.Remove(filepath.Join(dir, ".env")))
+	must(os.Symlink(path, filepath.Join(dir, ".env")))
+	a.request(t, api+"?name=demo&file=env", "", "id", "", 400)
 }

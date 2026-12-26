@@ -1,5 +1,6 @@
 'use strict'
 const $ = id => document.getElementById(id)
+const readOnly=document.querySelector('meta[name=readonly]').content==='true'
 const csrf = document.querySelector('meta[name=csrf]').content
 let view = 'stacks', busy = false, generation = 0
 function add(parent, tag, text, cls = '') {
@@ -38,6 +39,21 @@ function message(parent, result) {
   if (result.Code || result.Error || result.Output)
     add(parent,'pre',t('Exit')+' '+result.Code+'\n'+result.Error+result.Output)
 }
+const reports = new Map()
+async function checkUpdates(name='',force=false) {
+  if (busy) return
+  busy=true
+  $('error').textContent=''
+  $('notice').textContent=t('Checking images…')
+  try {
+    const data=await (await request('/api/check',{name,force})).json()
+    for(const [key,value] of Object.entries(data)) reports.set(key,value)
+  } catch(e) { $('error').textContent=e.message }
+  finally { busy=false; $('notice').textContent=''; if(view==='stacks') renderStacks() }
+}
+$('check').onclick=()=>checkUpdates()
+$('force').onclick=()=>checkUpdates('',true)
+$('outdated').onclick=()=>run('outdated')
 let stacksData = []
 function matchStack(item,state,health,query='') {
   const rows = item.Containers || []
@@ -62,15 +78,24 @@ function renderStacks() {
   const filtered = !!(state || health || query)
   $('reset').disabled = !filtered
   if (!items.length) add($('content'),'section',t(stacksData.length ? 'No stacks match these filters.' : 'No Compose files found in first-level stack directories.'))
-  $('all').disabled = busy || filtered || !items.some(x => !x.Self)
+  $('outdated').disabled = $('all').disabled = busy || filtered || !items.some(x => !x.Self && !x.Skip)
   $('all').title = filtered ? t('Reset filters to update all stacks') : ''
   for (const item of items) {
     const card = add($('content'),'section')
     const row = add(card,'div','','row')
     const info = add(row,'div','','info')
     const h = add(info,'h2',item.Name)
+    if(item.Skip) add(h,'small',t('Pinned · skipped in bulk'))
     if (item.Self) add(h,'small',t('Self · protected'))
     add(info,'code',item.Path)
+    const report=reports.get(item.Name)
+    if(report) {
+      add(h,'small',t(report.State))
+      for(const [service,v] of Object.entries(report.Services)) add(info,'small',service+' · '+t(v.State)+(v.Detail?' · '+t(v.Detail):''))
+    }
+    const check=add(row,'button',t('Check updates'),'action')
+    check.onclick=()=>checkUpdates(item.Name)
+    if(report) add(row,'button',t('Force refresh'),'action').onclick=()=>checkUpdates(item.Name,true)
     if (!item.Self) {
       const tools = add(card,'div','','controls')
       for (const action of ['start','stop','restart']) {
@@ -81,6 +106,11 @@ function renderStacks() {
           if (action==='start' || confirm(label+' '+item.Name+'?')) run(action,item.Name)
         }
       }
+      for(const [action,label] of [['apply','Apply'],['dry','Dry run']]){
+        const b=add(tools,'button',t(label),'action')
+        b.disabled=busy||!item.Project
+        b.onclick=()=>run(action,item.Name)
+      }
       const edit = add(tools,'button',t('Edit Compose'),'action edit')
       edit.disabled = busy
       edit.onclick = () => openEditor(item)
@@ -88,16 +118,32 @@ function renderStacks() {
       b.disabled = busy || !item.Project
       b.onclick = () => run('update',item.Name)
       const remove = add(tools,'button',t('Remove'),'action stop')
+      remove.hidden=readOnly
       remove.disabled = busy || !item.Project
       remove.onclick = () => confirmRemoval(item)
     }
+    if(item.Project) add(row,'button',t('Stack logs')).onclick=()=>showLogs(item.Name,{Name:item.Name,ID:''})
     message(card,item.Status)
     if (item.Containers?.length) table(card,['Service','Container','Image','State','Health',''],item.Containers.map(c=>{
       const button = document.createElement('button')
       button.textContent = t('Logs')
       button.disabled = !c.ID
       button.onclick = () => showLogs(item.Name,c)
-      return [c.Service,c.Name,c.Image,c.State,c.Health,button]
+      const links=document.createElement('div')
+      links.className='controls'
+      links.append(button)
+      for(const port of new Set((c.Publishers||[]).filter(p=>p.Protocol==='tcp'&&p.PublishedPort>0&&p.PublishedPort<=65535).map(p=>p.PublishedPort))){
+        const a=add(links,'a',String(port))
+        a.href='http://'+location.hostname+':'+port
+        a.target='_blank'
+        a.rel='noopener noreferrer'
+      }
+      if(!item.Self&&c.Service) for(const [action,label] of [['restart','Restart'],['stop','Stop'],['update','Update']]){
+        const b=add(links,'button',t(label),'action')
+        b.disabled=busy
+        b.onclick=()=>{if(confirm(t(label)+' '+item.Name+' / '+c.Service+'?'))run(action,item.Name,null,c.Service)}
+      }
+      return [c.Service,c.Name,c.Image,c.State,c.Health,links]
     }))
     else if (!item.Status.Code && item.Project) add(card,'p',t('No containers'))
   }
@@ -128,8 +174,9 @@ function confirmRemoval(item) {
   removal.showModal()
 }
 const editor = $('editor'), yaml = $('yaml')
+let hiddenDirty=false
 let original = '', saving = false
-function dirty() { return editor.open && yaml.value !== original }
+function dirty() { return editor.open && (yaml.readOnly ? hiddenDirty : yaml.value !== original) }
 function dismiss() {
   if (!saving && (!dirty() || confirm(t('Discard unsaved changes?')))) editor.close()
 }
@@ -138,7 +185,7 @@ $('cancel').onclick = dismiss
 window.onbeforeunload = e => { if (dirty() || newDraft()) { e.preventDefault(); e.returnValue = true } }
 const creator = $('creator'), createForm = $('createForm')
 const createFields = [$('stackName'),$('composeText'),$('envText')]
-function newDraft() { return creator.open && createFields.some(field=>field.value) }
+function newDraft() { return creator.open && (createFields.some(field=>field.value)||$('dockerRun').value) }
 $('newStack').onclick = () => {
   if (busy) return
   $('createError').textContent = ''
@@ -168,21 +215,48 @@ yaml.onkeydown = e => {
     yaml.oninput()
   }
 }
-async function openEditor(item) {
+editor.onclose=()=>{yaml.value=original=''; $('reveal').onclick=$('save').onclick=null}
+async function openEditor(item,env=false) {
+  if(saving || (dirty()&&!confirm(t('Discard unsaved changes?')))) return
+  $('envTab').onclick=()=>openEditor(item,true)
+  $('baseTab').onclick=()=>openEditor(item,false)
+  $('envTab').disabled=env
+  $('baseTab').disabled=!env
+  $('reveal').hidden=true
+  $('preview').onclick=()=>{
+    if(dirty()) { $('validation').textContent=t('Save changes first'); return }
+    if(!saving&&confirm(t('Preview uses saved files and may reveal secrets.'))){editor.close();run('preview',item.Name)}
+  }
   $('error').textContent = ''
+  hiddenDirty=false
   $('filename').textContent = item.Path
   $('validation').textContent = t('Reading file…')
   yaml.value = original = ''
   yaml.readOnly = $('save').disabled = true
-  editor.showModal()
+  if(!editor.open) editor.showModal()
   const seq = ++editorSeq
   try {
-    const file = await (await request('/api/compose?name='+encodeURIComponent(item.Name))).json()
+    const file = await (await request('/api/compose?name='+encodeURIComponent(item.Name)+(env?"&file=env":""))).json()
     if (!editor.open || seq!==editorSeq) return
     $('filename').textContent = file.path
-    yaml.value = file.text
-    original = yaml.value
-    yaml.readOnly = false
+    original=file.text.replace(/\r\n?/g,'\n')
+    $('save').hidden=readOnly
+    let masked=env, draft=original
+    const display=()=>{
+      hiddenDirty=masked&&draft!==original
+      yaml.readOnly=masked||readOnly
+      yaml.value=masked?'••••••••':draft
+      $('reveal').textContent=t(masked?'Reveal':'Mask')
+      $('save').disabled=masked||!dirty()
+    }
+    $('reveal').hidden=!env
+    $('reveal').onclick=()=>{
+      if(saving)return
+      if(!masked) draft=yaml.value
+      masked=!masked
+      display()
+    }
+    display()
     $('validation').textContent = ''
     yaml.focus()
     $('save').onclick = async () => {
@@ -190,10 +264,11 @@ async function openEditor(item) {
       saving = yaml.readOnly = $('save').disabled = $('cancel').disabled = true
       $('validation').textContent = t('Validating…')
       try {
-        await request('/api/compose',{name:item.Name,version:file.version,text:yaml.value})
+        await request('/api/compose',{name:item.Name,file:env?'env':'compose',version:file.version,text:yaml.value})
         editor.close()
+        reports.delete(item.Name)
         load()
-        $('notice').textContent = item.Name+(russian ? ' — файл сохранён. Для применения нажмите «Обновить».' : ' saved. Use Update to apply changes.')
+        $('notice').textContent = item.Name+(russian ? ' — файл сохранён. Нажмите «Применить».' : ' saved. Use Apply to deploy changes.')
       } catch(e) { $('validation').textContent = t(e.message) }
       finally { saving = yaml.readOnly = $('save').disabled = $('cancel').disabled = false }
     }
@@ -239,12 +314,13 @@ async function load(next=view) {
   $('notice').textContent = ''
   view = next
   const n = ++generation, stacks = view==='stacks'
-  const views = {stacks:'Compose stacks',disk:'Disk & cache',archive:'Archive',proxy:'Docker proxy'}
+  const views = {external:'External stacks',stacks:'Compose stacks',disk:'Disk & cache',archive:'Archive',proxy:'Docker proxy'}
   for (const key of Object.keys(views)) $(key).classList.toggle('active',key===view)
-  $('title').textContent = t(views[view])
-  $('newStack').hidden = $('buildLabel').hidden = $('all').hidden = !stacks
+  $('title').textContent = t(views[view])+(readOnly?' · '+t('Files read-only'):'')
+  $('flags').hidden = $('checks').hidden = $('buildLabel').hidden = $('all').hidden = !stacks
+  $('newStack').hidden=readOnly||!stacks
   $('filters').hidden = true
-  $('all').disabled = true
+  $('outdated').disabled = $('all').disabled = true
   $('error').textContent = ''
   $('content').textContent = t('Reading Docker…')
   try {
@@ -256,6 +332,7 @@ async function load(next=view) {
       $('filters').hidden = false
       renderStacks()
     }
+    else if(view==='external') table(add($('content'),'section'),['Project','Status','Config files'],data.map(p=>[p.Name,p.Status,p.ConfigFiles]))
     else if (view==='archive') renderArchive(data)
     else if (view==='proxy') renderProxy(data)
     else renderDisk(data)
@@ -287,21 +364,44 @@ const viewer = $('viewer'), output = $('output')
 let logStream
 viewer.onclose = () => logStream?.abort()
 $('endLogs').onclick = () => viewer.close()
-$('follow').onchange = () => { if ($('follow').checked) output.scrollTop = output.scrollHeight }
+function filterLogs(){
+  const q=$('findLogs').value, matches=$('matches')
+  output.hidden=!!q
+  matches.hidden=!q
+  const target=q?matches:output
+  if(q){
+    const y=matches.scrollTop
+    try {
+      const re=$('regex').checked?new RegExp(q,'i'):null
+      matches.textContent=output.textContent.split('\n').filter(line=>re?re.test(line):line.toLowerCase().includes(q.toLowerCase())).join('\n')
+    } catch { matches.textContent=t('Invalid regex') }
+    matches.scrollTop=y
+  }
+  if($('follow').checked) target.scrollTop=target.scrollHeight
+}
+$('findLogs').oninput=$('regex').onchange=$('follow').onchange=filterLogs
 async function showLogs(name,container) {
   logStream?.abort()
   logStream = new AbortController()
   const {signal} = logStream
   $('logTitle').textContent = t('Logs')+' · '+container.Name
   $('live').textContent = t('Connecting…')
-  $('reconnect').onclick = () => showLogs(name,container)
+  $('download').onclick=()=>{
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(new Blob([empty?'':output.textContent],{type:'text/plain'}))
+    a.download=container.Name+'.log'
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+  }
+  $('tail').onchange=$('reconnect').onclick = () => showLogs(name,container)
   $('follow').checked = true
   output.textContent = t('Waiting for logs…')
+  filterLogs()
   if (!viewer.open) viewer.showModal()
   let empty = true
   const terminal = new LogTerminal(output)
   try {
-    const query = new URLSearchParams({name,id:container.ID})
+    const query = new URLSearchParams({name,id:container.ID,mode:container.ID?'container':'stack',tail:$('tail').value})
     const response = await fetch('/api/logs?'+query,{signal})
     if (response.status===401) location.replace('/login')
     if (!response.ok) throw Error(t((await response.text()).trim()))
@@ -312,11 +412,12 @@ async function showLogs(name,container) {
         if (empty) output.replaceChildren()
         empty = false
         terminal.write(value)
-        if ($('follow').checked) output.scrollTop = output.scrollHeight
+        filterLogs()
       }
       if (type==='done') {
         $('live').textContent = t('Stream ended')+' · '+t('Exit')+' '+value
         if (empty) output.textContent = '—'
+        filterLogs()
         return
       }
     }
@@ -329,10 +430,11 @@ async function showLogs(name,container) {
     }
   }
 }
-async function run(action,name='',draft=null) {
+async function run(action,name='',draft=null,service='') {
   if (busy) return
   busy = true
   $('newStack').disabled = language.disabled = true
+  if(name) reports.delete(name); else reports.clear()
   const deleting = action==='remove'
   const form = deleting ? removeForm : createForm
   if (draft) for (const field of form.elements) field.disabled = true
@@ -349,7 +451,7 @@ async function run(action,name='',draft=null) {
   let done = false, cancelled = false
   try {
     const response = draft ? await request('/api/'+action,draft) :
-      await request('/api/run',{action,name,build:$('build').checked})
+      await request('/api/run',{action,name,service,...Object.fromEntries(['build','wait','remove-orphans','force-recreate'].map(id=>[id,$(id).checked]))})
     if (deleting) removal.close()
     for await (const [type,value] of eventsFrom(response)) {
       if (type==='created') {
@@ -395,10 +497,11 @@ async function run(action,name='',draft=null) {
   }
 }
 $('stacks').onclick = () => load('stacks')
+$('external').onclick=()=>load('external')
 $('disk').onclick = () => load('disk')
 $('refresh').onclick = () => load()
 $('all').onclick = () => run('all')
-$('close').onclick = () => $('activity').hidden = true
+$('close').onclick = () => { $('activity').hidden = true; $('logs').replaceChildren() }
 $('logout').onclick = async () => {
   try { await request('/logout',{}); location.replace('/login') }
   catch(e) { $('error').textContent = t(e.message) }

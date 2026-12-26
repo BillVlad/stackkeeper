@@ -28,11 +28,25 @@ Stackkeeper reads the Compose project label from its own container. Set `SELF_ST
 
 **Update** pulls non-buildable images and runs `up -d` on success. **Rebuild** adds `--build`. This can start stopped services. **Update all** works sequentially, skips Stackkeeper and continues after errors. Only one update or cleanup can run at once. Live logs include CLI exit codes and a final summary. Closing the tab leaves the operation running. Refresh to check status. The default timeout is 15 minutes per command.
 
+### Checking and deploying
+
+Check updates compares deployed image digests with raw registry manifests via Buildx. A matching index or child digest counts as current. Checks run on demand. Force refresh bypasses the 30-minute memory cache. Built, untagged and digest-pinned images are treated as local. Missing registry access or Buildx yields Unknown. Update outdated checks again using the cache and updates only stacks with a known mismatch. Set the service label `stackkeeper.skip=true` to exclude the entire project from both bulk actions. Manual actions remain available.
+
+Compose loads the base file followed by the first existing `compose.override.yml` or `compose.override.yaml`. The .env tab starts masked. Reveal to edit. Preview rendered config uses saved files and can print secrets. Apply runs `up -d` without a separate pull. Update pulls first. Dry run simulates Apply. The toolbar flags control builds, orphan removal, forced recreation and waiting for readiness. Service rows offer restart, stop, pull and redeploy, and HTTP links to published TCP ports on the browser hostname.
+
+External stacks lists unmanaged Compose projects without controls. In New stack, paste a trusted docker run command to draft YAML locally. Review port, volume, environment, name, restart, network and command mappings before saving. Shell expansion is unsupported.
+
+### File permissions and socket proxy
+
+Set `READ_ONLY=true` to block creation, edits, removal, archive changes and daemon proxy writes. You can also mount the stack directory read-only. Docker operations including deployment and cleanup remain enabled. This mode does not restrict Docker API privileges.
+
+To use docker-socket-proxy, attach Stackkeeper and the proxy to a private Docker network, mount the socket only in the proxy, remove the socket mount from compose.yml and set `DOCKER_HOST=tcp://socket-proxy:2375` in .env. Use the actual proxy service name. Keep the port unpublished. Allow only the Docker API routes needed for enabled operations. Deployments require write access. Set SELF_STACK_NAME if inspection is blocked. This is separate from the optional daemon HTTP proxy helper.
+
 ### Creating a stack
 
 Select **New stack** and enter a unique lowercase project name, the contents of `compose.yml` and optionally `.env`. Each file can be up to 1 MiB. Use the same name for any top-level `name` or `COMPOSE_PROJECT_NAME`. Use HTTPS or an SSH tunnel for secrets. Only paste trusted Compose configurations. A stack can control the host.
 
-**Create only** saves a validated configuration. **Create and start** also runs `docker compose up -d` and streams its output. Files are created with mode 0600 under a new directory with mode 0700, owned by the owner of the stack root. Existing directories and detected project names are rejected. Validation failures discard the new files. If startup fails, fix the saved files and retry. The editor only edits the YAML. Change existing environment files on the host.
+**Create only** saves a validated configuration. **Create and start** also runs `docker compose up -d` and streams its output. Files are created with mode 0600 under a new directory with mode 0700, owned by the owner of the stack root. Existing directories and detected project names are rejected. Validation failures discard the new files. If startup fails, fix the saved files and retry. The editor also creates or updates .env.
 
 ### Filters and editing
 
@@ -46,7 +60,7 @@ After a successful shutdown the entire directory is moved to `STACKS_DIR/.stackk
 
 Open **Archive** to see saved copies. **Restore** moves the directory back without starting any containers. Choose **Start** in Stacks when ready. An occupied original path blocks restoration. **Delete permanently** recursively deletes only the selected archived directory, including its local data and secrets. Docker volumes are left alone. Both actions require your Stackkeeper password. The archive is on the same host and does not replace a backup.
 
-Edit Compose opens the selected UTF-8 Compose file (up to 1 MiB). Validate & save runs Compose configuration validation and replaces the file atomically. Reopen after a conflict. Use Update to deploy the saved changes. The updater project is protected. The editor requires a writable stack mount. Existing installations must change the stack mount from read-only to read-write and recreate Stackkeeper.
+Edit Compose opens the selected UTF-8 Compose file (up to 1 MiB). Validate & save runs Compose configuration validation and replaces the file atomically. Reopen after a conflict. Use Apply or Update to deploy the saved changes. The updater project is protected. The editor requires a writable stack mount. Existing installations must change the stack mount from read-only to read-write and recreate Stackkeeper.
 
 Anyone with editor access can read secrets in YAML and deploy privileged containers. Use trusted configurations only. Keep backups outside the managed directory.
 
@@ -54,7 +68,7 @@ Anyone with editor access can read secrets in YAML and deploy privileged contain
 
 Start runs `compose up -d --no-recreate`, creating missing containers and starting stopped ones. Stop keeps the containers. Restart restarts existing services without applying YAML edits. Use Update for configuration changes. Stackkeeper blocks lifecycle actions on itself.
 
-Logs shows the last 200 lines for one container and follows new output with timestamps. The browser keeps a limited history. Close the dialog to disconnect. Reconnect after a stop, or refresh the stack list after a container is replaced. Log access requires a signed-in session and a container belonging to a discovered stack. Logs may contain secrets.
+Select Logs for a container or Stack logs for the full project. Choose 200, 1000 or all lines, filter by text or regex, pause auto-scroll and download the buffered history as a .log file. The browser keeps a limited history. Close the dialog to disconnect. Reconnect after a stop, or refresh the stack list after a container is replaced. Log access requires a signed-in session and a discovered stack. Logs may contain secrets.
 
 **Stop operation** cancels the active Docker CLI process group and skips later commands in the queue. Closing the page alone does not stop work. Reload the page to regain the stop button. Docker may finish requests it has already received. Inspect the resulting state before retrying. Completed changes cannot be undone by cancellation.
 

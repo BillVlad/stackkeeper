@@ -145,7 +145,7 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	status := "Saved"
 	if r.PostFormValue("start") == "true" {
 		status = "Succeeded"
-		if !a.step(ctx, s, "compose", "-f", path, "-p", name, "up", "-d") {
+		if !a.step(ctx, s, item.compose("-p", name, "up", "-d")...) {
 			status = "Failed"
 			if ctx.Err() != nil {
 				status = "Saved; startup cancelled"

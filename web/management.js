@@ -15,6 +15,7 @@ function renderArchive(entries) {
     add(info,'h2',entry.Name)
     add(info,'code',new Date(entry.Date).toLocaleString(language.value)+' · '+entry.ID.slice(-12))
     if (entry.Conflict) add(info,'p',local('Original path is occupied.','Исходный путь занят.'))
+    if(readOnly) continue
     for (const action of ['restore','purge']) {
       const purge = action==='purge'
       const label = purge ? t('Delete permanently') : t('Restore')
@@ -111,6 +112,7 @@ function renderProxy(data) {
     'Эти настройки заменят прокси Docker для загрузки образов. Текущие значения скрыты. Перезапуск Docker может прервать работу всех стеков и завершить сеанс.'))
   if (location.protocol==='http:') add(card,'p',t('HTTP is unencrypted. Use HTTPS or an SSH tunnel for secrets.'),'failed')
   const form = add(card,'form','','proxyForm')
+  if(readOnly)return
   form.method='post'
   const fields = {}
   for(const [key,label,hint] of [

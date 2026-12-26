@@ -8,6 +8,14 @@ language.onchange = () => {
   location.reload()
 }
 const translations = new Map(Object.entries({
+ 'Files read-only':'Файлы только для чтения','Missing image ID':'Нет идентификатора образа','Invalid registry manifest':'Некорректный манифест реестра',
+ 'Save changes first':'Сначала сохраните изменения',
+ 'External stacks':'Внешние стеки','Project':'Проект','Status':'Статус','Config files':'Файлы конфигурации','Convert to Compose':'Преобразовать в Compose','Unsupported docker run command':'Неподдерживаемая команда docker run','Replace Compose draft?':'Заменить черновик Compose?',
+ 'Stack logs':'Логи стека','Tail':'Последние строки','All lines':'Все строки','Filter':'Фильтр','Regex':'Рег. выражение','Download logs':'Скачать логи','Invalid regex':'Ошибка в регулярном выражении',
+ 'Invalid service':'Недопустимый сервис','Pinned · skipped in bulk':'Закреплён · пропускается при массовом обновлении',
+ 'Apply':'Применить','Dry run':'Пробный запуск','Reveal':'Показать','Mask':'Скрыть','Preview rendered config':'Итоговая конфигурация','Invalid environment':'Ошибка в .env','Preview uses saved files and may reveal secrets.':'Предпросмотр использует сохранённые файлы и может показать секреты.',
+ 'Skipped':'Пропущено','Check updates':'Проверить обновления','Checking images…':'Проверка образов…','Force refresh':'Проверить без кеша','Update outdated':'Обновить устаревшие',
+ 'Local':'Локальный','Unknown':'Неизвестно','Update available':'Доступно обновление','Up to date':'Актуально','No deployed image':'Нет развёрнутого образа',
  'Archive':'Архив','Restore':'Восстановить','Delete permanently':'Удалить навсегда',
  'Cannot open archive':'Не удалось открыть архив','Archive entry changed':'Запись архива изменилась. Обновите список.',
  'Archive contains a mount':'Внутри архива есть точка монтирования. Удаление запрещено.',
