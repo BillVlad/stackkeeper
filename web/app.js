@@ -303,7 +303,7 @@ async function run(action,name='',draft=null) {
   $('operation').textContent = t('Running…')
   $('summary').replaceChildren()
   const logs = $('logs')
-  const terminal = new LogTerminal(logs)
+  const terminal = new ComposeTerminal(logs)
   logs.textContent = ''
   $('activity').scrollIntoView({block:'nearest'})
   let done = false
@@ -318,9 +318,11 @@ async function run(action,name='',draft=null) {
         $('activity').scrollIntoView({block:'nearest'})
       }
       if (type==='log') {
+        const follow = logs.scrollHeight - logs.scrollTop - logs.clientHeight < 24
         terminal.write(russian && value==='Starting…\n' ? 'Начало операции…\n' : value)
-        logs.scrollTop = logs.scrollHeight
+        if (follow) logs.scrollTop = logs.scrollHeight
       } else if (type==='done') {
+        terminal.finish()
         done = true
         $('operation').textContent = t('Finished')
         for (const [key,status] of Object.entries(value)) {
@@ -337,7 +339,8 @@ async function run(action,name='',draft=null) {
       return
     }
     $('operation').textContent = t('Operation error')
-    logs.append(t(e.message))
+    terminal.finish()
+    logs.append('\n'+t(e.message))
   } finally {
     busy = false
     $('newStack').disabled = language.disabled = false

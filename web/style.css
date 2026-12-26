@@ -81,6 +81,7 @@ td span{white-space:nowrap}
 #createError{white-space:pre-wrap;overflow-wrap:anywhere;color:#ac2b2b;margin-top:10px}
 :focus-visible{outline:3px solid #2eae95;outline-offset:2px}
 #output span,#logs span{font-family:inherit}
+#logs{font-family:ui-monospace,Consolas,monospace;font-variant-ligatures:none;overflow-anchor:none}
 @media(prefers-color-scheme:dark){
   :root{color-scheme:dark}
   body{background:#0d1622;color:#edf3fa}

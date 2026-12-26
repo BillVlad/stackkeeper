@@ -49,24 +49,28 @@ class LogTerminal {
       }
     }
   }
-  print(text) {
+  print(text, replace, color) {
     if (!text) return
-    const node = document.createElement('span')
+    const node = replace || document.createElement('span')
+    if (replace) this.length -= node.textContent.length
     node.textContent = text
     Object.assign(node.style,this.style)
-    if (!this.style.color) {
+    if (color) node.style.color = color
+    else if (!this.style.color) {
       if (/\b(error|fatal|panic|failed|failure|exception|exit [1-9]\d*)\b/i.test(text)) node.style.color = this.palette[9]
       else if (/\b(warn|warning|retrying)\b/i.test(text)) node.style.color = this.palette[3]
       else if (/\b(success|succeeded|started|healthy|done|exit 0)\b/i.test(text)) node.style.color = this.palette[2]
       else if (/\b(info|debug|trace)\b/i.test(text) || text.startsWith('$ docker')) node.style.color = this.palette[6]
     }
-    this.target.append(node)
+    if (!replace) this.target.append(node)
     this.length += text.length
     while (this.target.childNodes.length>5000 || this.length>1048576) {
       const first = this.target.firstChild
       this.length -= first.textContent.length
+      this.forget?.(first)
       first.remove()
     }
+    return node
   }
   write(chunk) {
     let text = ''
@@ -91,5 +95,57 @@ class LogTerminal {
       }
     }
     flush()
+  }
+}
+
+// Compose plain progress repeats a layer ID on each line, even with no TTY.
+class ComposeTerminal extends LogTerminal {
+  constructor(target) {
+    super(target)
+    this.layers = new Map()
+    this.pending = ''
+    this.skipLF = false
+  }
+  forget(node) {
+    if (node.layerID) this.layers.delete(node.layerID)
+  }
+  line(raw) {
+    if (/^\s*(?:\$ docker |\[exit -?\d+\])/.test(raw)) this.layers.clear()
+    const match = raw.match(/^\s*((?:sha256:)?[a-f0-9]{12,64}):?\s+(Pulling fs layer|Waiting|Downloading|Verifying Checksum|Download complete|Extracting|Pull complete|Already exists|Retrying|Pushed|Pushing|Preparing|Layer already exists)(?:\s+(.*))?$/i)
+    if (!match) {
+      super.write(raw+'\n')
+      return
+    }
+    const [,id,status,detail] = match
+    const previous = this.layers.get(id)
+    const text = id+'  '+status+(detail ? ' '.repeat(Math.max(1,14-status.length))+detail.trim() : '')+'\n'
+    if (previous?.textContent === text) return
+    let color = this.palette[8]
+    if (/complete|exists|pushed/i.test(status)) color = this.palette[2]
+    else if (/retrying|extracting/i.test(status)) color = this.palette[3]
+    else if (/downloading|pushing/i.test(status)) color = this.palette[6]
+    const node = this.print(text,previous,color)
+    node.style.whiteSpace = 'pre'
+    node.layerID = id
+    this.layers.set(id,node)
+  }
+  write(chunk) {
+    // SSE events may split any part of a line, including CRLF.
+    for (const c of chunk) {
+      const skip = this.skipLF && c==='\n'
+      this.skipLF = c==='\r'
+      if (skip) continue
+      if (c==='\n' || c==='\r') {
+        this.line(this.pending)
+        this.pending = ''
+      } else {
+        this.pending += c
+        if (this.pending.length>=65536) this.finish()
+      }
+    }
+  }
+  finish() {
+    if (this.pending) super.write(this.pending)
+    this.pending = ''
   }
 }
