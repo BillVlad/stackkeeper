@@ -1,0 +1,358 @@
+'use strict'
+const $ = id => document.getElementById(id)
+const csrf = document.querySelector('meta[name=csrf]').content
+let view = 'stacks', busy = false, generation = 0
+function add(parent, tag, text, cls = '') {
+  const el = document.createElement(tag)
+  el.textContent = text ?? ''
+  el.className = cls
+  parent.append(el)
+  return el
+}
+async function request(path, data) {
+  const response = await fetch(path, data ? {method:'POST', body:new URLSearchParams({...data, csrf})} : {})
+  if ([401,403].includes(response.status)) {
+    if ($('editor').open || $('creator').open) throw Error(t('Session expired. Copy your edits before signing in again.'))
+    location.replace('/login')
+  }
+  if (!response.ok) throw Error(t((await response.text()).trim()))
+  return response
+}
+function table(parent, headers, rows) {
+  const grid = add(add(parent,'div','','scroll'),'table')
+  const head = grid.createTHead().insertRow()
+  headers.forEach(h => add(head,'th',t(h)))
+  const body = grid.createTBody()
+  for (const row of rows) {
+    const tr = body.insertRow()
+    for (const [index,item] of row.entries()) {
+      const td = tr.insertCell()
+      if (item instanceof Node) td.append(item)
+      else if (item && ['State','Health'].includes(headers[index])) add(td,'span',t(item[0].toUpperCase()+item.slice(1)),item)
+      else if (headers[index]==='Type') td.textContent = t(item)
+      else td.textContent = item || (item === 0 ? '0' : '—')
+    }
+  }
+}
+function message(parent, result) {
+  if (result.Code || result.Error || result.Output)
+    add(parent,'pre',t('Exit')+' '+result.Code+'\n'+result.Error+result.Output)
+}
+let stacksData = []
+function matchStack(item,state,health) {
+  const rows = item.Containers || []
+  const error = item.Status.Code !== 0 || !item.Project || !item.Containers
+  if (state==='error') return error && !health
+  if (!rows.length) return !health && (!state || (!error && state==='no containers'))
+  return rows.some(c => (!state || c.State.toLowerCase()===state) &&
+    (!health || (c.Health || 'no check').toLowerCase()===health))
+}
+function renderStacks() {
+  const state = $('state').value.toLowerCase(), health = $('health').value.toLowerCase()
+  const items = stacksData.filter(x => matchStack(x,state,health))
+  $('content').replaceChildren()
+  $('count').textContent = russian ? 'Стеков показано '+items.length+' из '+stacksData.length : items.length+' of '+stacksData.length+' stacks'
+  $('reset').disabled = !state && !health
+  if (!items.length) add($('content'),'section',t(stacksData.length ? 'No stacks match these filters.' : 'No Compose files found in first-level stack directories.'))
+  $('all').disabled = busy || !!state || !!health || !items.some(x => !x.Self)
+  $('all').title = state || health ? t('Reset filters to update all stacks') : ''
+  for (const item of items) {
+    const card = add($('content'),'section')
+    const row = add(card,'div','','row')
+    const info = add(row,'div','','info')
+    const h = add(info,'h2',item.Name)
+    if (item.Self) add(h,'small',t('Self · protected'))
+    add(info,'code',item.Path)
+    if (!item.Self) {
+      const tools = add(card,'div','','controls')
+      for (const action of ['start','stop','restart']) {
+        const label = t(action[0].toUpperCase()+action.slice(1))
+        const button = add(tools,'button',label,'action '+action)
+        button.disabled = busy || !item.Project || (action!=='start' && !item.Containers?.length)
+        button.onclick = () => {
+          if (action==='start' || confirm(label+' '+item.Name+'?')) run(action,item.Name)
+        }
+      }
+      const edit = add(tools,'button',t('Edit Compose'),'action edit')
+      edit.disabled = busy
+      edit.onclick = () => openEditor(item)
+      const b = add(tools,'button',t('Update'),'action primary')
+      b.disabled = busy || !item.Project
+      b.onclick = () => run('update',item.Name)
+    }
+    message(card,item.Status)
+    if (item.Containers?.length) table(card,['Service','Container','Image','State','Health',''],item.Containers.map(c=>{
+      const button = document.createElement('button')
+      button.textContent = t('Logs')
+      button.disabled = !c.ID
+      button.onclick = () => showLogs(item.Name,c)
+      return [c.Service,c.Name,c.Image,c.State,c.Health,button]
+    }))
+    else if (!item.Status.Code && item.Project) add(card,'p',t('No containers'))
+  }
+}
+$('state').onchange = $('health').onchange = renderStacks
+$('reset').onclick = () => {
+  $('state').value = $('health').value = ''
+  renderStacks()
+}
+const editor = $('editor'), yaml = $('yaml')
+let original = '', saving = false
+function dirty() { return editor.open && yaml.value !== original }
+function dismiss() {
+  if (!saving && (!dirty() || confirm(t('Discard unsaved changes?')))) editor.close()
+}
+editor.oncancel = e => { e.preventDefault(); dismiss() }
+$('cancel').onclick = dismiss
+window.onbeforeunload = e => { if (dirty() || newDraft()) { e.preventDefault(); e.returnValue = true } }
+const creator = $('creator'), createForm = $('createForm')
+const createFields = [$('stackName'),$('composeText'),$('envText')]
+function newDraft() { return creator.open && createFields.some(field=>field.value) }
+$('newStack').onclick = () => {
+  if (busy) return
+  $('createError').textContent = ''
+  $('transport').hidden = location.protocol==='https:'
+  creator.showModal()
+}
+creator.oncancel = e => {
+  e.preventDefault()
+  if (!busy && (!newDraft() || confirm(t('Discard unsaved changes?')))) {
+    createForm.reset()
+    creator.close()
+  }
+}
+$('discard').onclick = () => creator.dispatchEvent(new Event('cancel',{cancelable:true}))
+createForm.onsubmit = e => {
+  e.preventDefault()
+  if (busy) return
+  const [name,text,env] = createFields.map(field=>field.value)
+  $('createError').textContent = t('Validating…')
+  run('create',name,{name,text,env,start:e.submitter?.value==='start'})
+}
+yaml.oninput = () => { $('save').disabled = !dirty() }
+yaml.onkeydown = e => {
+  if (e.key==='Tab' && !e.shiftKey && !yaml.readOnly) {
+    e.preventDefault()
+    yaml.setRangeText('  ',yaml.selectionStart,yaml.selectionEnd,'end')
+    yaml.oninput()
+  }
+}
+async function openEditor(item) {
+  $('error').textContent = ''
+  $('filename').textContent = item.Path
+  $('validation').textContent = t('Reading file…')
+  yaml.value = original = ''
+  yaml.readOnly = $('save').disabled = true
+  editor.showModal()
+  const seq = ++editorSeq
+  try {
+    const file = await (await request('/api/compose?name='+encodeURIComponent(item.Name))).json()
+    if (!editor.open || seq!==editorSeq) return
+    $('filename').textContent = file.path
+    yaml.value = file.text
+    original = yaml.value
+    yaml.readOnly = false
+    $('validation').textContent = ''
+    yaml.focus()
+    $('save').onclick = async () => {
+      if (saving || !dirty()) return
+      saving = yaml.readOnly = $('save').disabled = $('cancel').disabled = true
+      $('validation').textContent = t('Validating…')
+      try {
+        await request('/api/compose',{name:item.Name,version:file.version,text:yaml.value})
+        editor.close()
+        load()
+        $('notice').textContent = item.Name+(russian ? ' — файл сохранён. Для применения нажмите «Обновить».' : ' saved. Use Update to apply changes.')
+      } catch(e) { $('validation').textContent = t(e.message) }
+      finally { saving = yaml.readOnly = $('save').disabled = $('cancel').disabled = false }
+    }
+  } catch(e) { if (seq===editorSeq) $('validation').textContent = t(e.message) }
+}
+let editorSeq = 0
+const actions = [
+ ['dangling','Dangling images','Remove untagged images unused by containers.'],
+ ['images','All unused images','Images of stopped stacks with removed containers will be deleted. You may need to pull or rebuild them.'],
+ ['cache','Dangling build cache','Remove dangling build cache entries.'],
+ ['allcache','All unused build cache','Future builds may take longer.'],
+ ['containers','Stopped containers','All stopped containers and their writable layers will be lost.'],
+ ['networks','Unused networks','Remove networks with no attached containers.'],
+ ['system','Safe system cleanup','Remove stopped containers, unused networks, dangling images and unused build cache. Stopped container writable layers will be lost.']
+]
+function renderDisk(data) {
+  const card = add($('content'),'section')
+  add(card,'h2',t('Docker disk usage'))
+  message(card,data.df)
+  table(card,['Type','Total','Active','Size','Reclaimable'],(data.items||[]).map(d=>[d.Type,d.TotalCount,d.Active,d.Size,d.Reclaimable]))
+  const details = add(card,'details')
+  add(details,'summary',t(data.buildx.Code ? 'Buildx unavailable · see details' : 'BuildKit cache'))
+  message(details,data.buildx)
+  const clean = add($('content'),'section')
+  add(clean,'h2',t('Cleanup'))
+  add(clean,'p',t('Applies to the entire Docker host. Volumes are preserved.'))
+  for (const [action,title,warning] of actions) {
+    const row = add(clean,'div','','row option')
+    add(row,'b',t(title))
+    const b = add(row,'button',t('Prune'),'action')
+    b.disabled = busy
+    b.onclick = () => {
+      $('question').textContent = russian ? t(title)+' — подтвердить очистку?' : 'Prune '+title.toLowerCase()+'?'
+      $('warning').textContent = t(warning)+(russian ? ' Действие затрагивает весь хост и необратимо.' : ' This affects the entire host and cannot be undone.')
+      const modal = $('cleanup')
+      modal.returnValue = ''
+      modal.onclose = () => { if (modal.returnValue==='yes') run(action) }
+      modal.showModal()
+    }
+  }
+}
+async function load(next=view) {
+  $('notice').textContent = ''
+  view = next
+  const n = ++generation, stacks = view==='stacks'
+  $('stacks').classList.toggle('active',stacks)
+  $('disk').classList.toggle('active',!stacks)
+  $('title').textContent = t(stacks ? 'Compose stacks' : 'Disk & cache')
+  $('newStack').hidden = $('buildLabel').hidden = $('all').hidden = !stacks
+  $('filters').hidden = true
+  $('all').disabled = true
+  $('error').textContent = ''
+  $('content').textContent = t('Reading Docker…')
+  try {
+    const data = await (await request('/api/'+view)).json()
+    if (n!==generation) return
+    $('content').replaceChildren()
+    if (stacks) {
+      stacksData = data
+      $('filters').hidden = false
+      renderStacks()
+    }
+    else renderDisk(data)
+  } catch(e) {
+    if (n===generation) $('content').textContent = t(e.message)
+  }
+}
+async function* eventsFrom(response) {
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let pending = ''
+  try {
+    while (true) {
+      const {done,value} = await reader.read()
+      if (done) return
+      const events = (pending+decoder.decode(value,{stream:true})).split('\n\n')
+      pending = events.pop()
+      for (const event of events) {
+        const [type,data] = event.split('\n')
+        yield [type.slice(7),JSON.parse(data.slice(6))]
+      }
+    }
+  } finally { reader.releaseLock() }
+}
+const viewer = $('viewer'), output = $('output')
+let logStream
+viewer.onclose = () => logStream?.abort()
+$('endLogs').onclick = () => viewer.close()
+$('follow').onchange = () => { if ($('follow').checked) output.scrollTop = output.scrollHeight }
+async function showLogs(name,container) {
+  logStream?.abort()
+  logStream = new AbortController()
+  const {signal} = logStream
+  $('logTitle').textContent = t('Logs')+' · '+container.Name
+  $('live').textContent = t('Connecting…')
+  $('reconnect').onclick = () => showLogs(name,container)
+  $('follow').checked = true
+  output.textContent = t('Waiting for logs…')
+  if (!viewer.open) viewer.showModal()
+  let empty = true
+  const terminal = new LogTerminal(output)
+  try {
+    const query = new URLSearchParams({name,id:container.ID})
+    const response = await fetch('/api/logs?'+query,{signal})
+    if (response.status===401) location.replace('/login')
+    if (!response.ok) throw Error(t((await response.text()).trim()))
+    for await (const [type,value] of eventsFrom(response)) {
+      if (signal.aborted) return
+      if (type==='connected') $('live').textContent = t('Live')
+      if (type==='log') {
+        if (empty) output.replaceChildren()
+        empty = false
+        terminal.write(value)
+        if ($('follow').checked) output.scrollTop = output.scrollHeight
+      }
+      if (type==='done') {
+        $('live').textContent = t('Stream ended')+' · '+t('Exit')+' '+value
+        if (empty) output.textContent = '—'
+        return
+      }
+    }
+    if (!signal.aborted) $('live').textContent = t('Disconnected')
+  } catch(e) {
+    if (!signal.aborted) {
+      $('live').textContent = t('Disconnected')
+      if (empty) output.textContent = ''
+      output.append('\n'+t(e.message))
+    }
+  }
+}
+async function run(action,name='',draft=null) {
+  if (busy) return
+  busy = true
+  $('newStack').disabled = language.disabled = true
+  if (draft) for (const field of createForm.elements) field.disabled = true
+  document.querySelectorAll('.action,#all,#close,#build').forEach(b=>b.disabled=true)
+  $('activity').hidden = false
+  $('operation').textContent = t('Running…')
+  $('summary').replaceChildren()
+  const logs = $('logs')
+  const terminal = new LogTerminal(logs)
+  logs.textContent = ''
+  $('activity').scrollIntoView({block:'nearest'})
+  let done = false
+  try {
+    const response = draft ? await request('/api/create',draft) :
+      await request('/api/run',{action,name,build:$('build').checked})
+    for await (const [type,value] of eventsFrom(response)) {
+      if (type==='created') {
+        createForm.reset()
+        creator.close()
+        $('state').value = $('health').value = ''
+        $('activity').scrollIntoView({block:'nearest'})
+      }
+      if (type==='log') {
+        terminal.write(russian && value==='Starting…\n' ? 'Начало операции…\n' : value)
+        logs.scrollTop = logs.scrollHeight
+      } else if (type==='done') {
+        done = true
+        $('operation').textContent = t('Finished')
+        for (const [key,status] of Object.entries(value)) {
+          const label = name || action==='all' ? key : t(actions.find(x=>x[0]===key)?.[1] || key)
+          add($('summary'),'div',label+' · '+t(draft && status==='Failed' ? 'Stack saved. Start failed.' : status),status==='Failed'?'failed':'')
+        }
+      }
+    }
+    if (!done) throw Error(t('Stream interrupted. Check Docker status before retrying.'))
+  } catch(e) {
+    if (draft && creator.open) {
+      $('createError').textContent = t(e.message)
+      $('activity').hidden = true
+      return
+    }
+    $('operation').textContent = t('Operation error')
+    logs.append(t(e.message))
+  } finally {
+    busy = false
+    $('newStack').disabled = language.disabled = false
+    if (draft) for (const field of createForm.elements) field.disabled = false
+    $('build').disabled = $('close').disabled = false
+    load()
+  }
+}
+$('stacks').onclick = () => load('stacks')
+$('disk').onclick = () => load('disk')
+$('refresh').onclick = () => load()
+$('all').onclick = () => run('all')
+$('close').onclick = () => $('activity').hidden = true
+$('logout').onclick = async () => {
+  try { await request('/logout',{}); location.replace('/login') }
+  catch(e) { $('error').textContent = t(e.message) }
+}
+load()

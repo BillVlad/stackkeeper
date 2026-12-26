@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · Stackkeeper</title>
+<style>
+*{box-sizing:border-box}body{display:grid;place-items:center;min-height:100dvh;margin:0;background:#f3f6f9;color:#14253b;font:15px system-ui}
+form{width:min(390px,92vw);padding:36px;border-radius:20px;background:white;border:1px solid #dfe5ec;box-shadow:0 12px 40px #1835530b}
+b{color:#08745c}h1{font-size:26px;margin:26px 0 18px}label{font-weight:550;font-size:14px}input,button{display:block;width:100%;margin:7px 0 18px;padding:12px;border:1px solid #ccd6df;border-radius:8px;font:inherit}button{background:#08745c;color:white;border:0;cursor:pointer;margin:24px 0 0}output{color:#af3434}
+@media(prefers-color-scheme:dark){
+:root{color-scheme:dark}body{background:#0d1622;color:#edf3fa}form{background:#172536;border-color:#304359}
+input,select{background:#101c2b;color:#edf3fa;border-color:#43556a!important}b{color:#74e4c2}output{color:#ff9999}
+}
+</style>
+<form method="post" action="/login"><b>◈ &nbsp; Stackkeeper</b><select style="float:right;padding:5px;border:1px solid #ccd6df;border-radius:6px" aria-label="Язык / Language"><option value="ru">Русский</option><option value="en">English</option></select><h1>Sign in</h1>
+<input type="hidden" name="csrf" value="@csrf@">
+<label>Username<input name="user" required autocomplete="username" autofocus></label>
+<label>Password<input type="password" name="password" required autocomplete="current-password"></label>
+<output></output><button>Sign in</button></form>
+<script>
+const lang=document.querySelector('select')
+lang.value=localStorage.getItem('language')||'ru'
+function translate(){
+ const ru=lang.value==='ru'
+ document.documentElement.lang=lang.value
+ const title=ru?'Войти':'Sign in'
+ document.title=title+' · Stackkeeper'
+ document.querySelector('h1').textContent=document.querySelector('button').textContent=title
+ const labels=document.querySelectorAll('label')
+ labels[0].firstChild.nodeValue=ru?'Логин':'Username'
+ labels[1].firstChild.nodeValue=ru?'Пароль':'Password'
+ document.querySelector('output').textContent=''
+}
+lang.onchange=()=>{localStorage.setItem('language',lang.value);translate()}
+translate()
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault()
+ try {
+ const r=await fetch('/login',{method:'POST',body:new URLSearchParams(new FormData(e.target))})
+ if(r.ok||r.status===403)location.replace('/')
+ else document.querySelector('output').textContent=lang.value==='ru'?(r.status===429?'Подождите 2 секунды и попробуйте снова':'Неверный логин или пароль'):await r.text()
+ } catch {document.querySelector('output').textContent=lang.value==='ru'?'Ошибка подключения':'Connection failed'}
+}
+</script></html>

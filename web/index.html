@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf" content="@csrf@"><title>Stackkeeper</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/language.js"></script><script defer src="/terminal.js"></script><script defer src="/app.js"></script>
+<header><nav><strong><svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="#62e7be" stroke-width="2.4" stroke-linejoin="round"><path d="M2 10 16 3 30 10 16 17Z M2 16 16 23 30 16 M2 22 16 29 30 22"/></svg>Stackkeeper</strong>
+<button id="stacks" class="active">Stacks</button><button id="disk">Disk &amp; cache</button><select id="language" aria-label="Язык / Language"><option value="ru">Русский</option><option value="en">English</option></select><button id="logout">Sign out</button></nav></header>
+<main><div class="row"><h1 id="title">Compose stacks</h1><button id="refresh">↻ &nbsp; Refresh</button>
+<label id="buildLabel"><input type="checkbox" id="build"> Rebuild (--build)</label><button id="all">Update all</button><button class="primary" id="newStack">+ New stack</button></div>
+<div id="filters"><label>State <select id="state">
+<option value="">All states</option><option>Running</option><option>Exited</option><option>Dead</option><option>Paused</option><option>Restarting</option><option>Created</option><option>Removing</option><option>No containers</option><option>Error</option>
+</select></label>
+<label>Health <select id="health"><option value="">All health checks</option><option>Healthy</option><option>Unhealthy</option><option>Starting</option><option>No check</option></select></label>
+<button id="reset">Reset</button><span id="count" aria-live="polite"></span></div>
+<p id="error" role="alert"></p><section hidden id="activity"><div class="row"><h2 id="operation"></h2><button id="close">Close</button></div><pre id="logs"></pre><div id="summary"></div></section>
+<p id="notice" role="status"></p><div id="content"></div></main>
+<dialog id="cleanup"><h2 id="question"></h2><p id="warning"></p><form method="dialog"><button>Cancel</button> <button class="danger" value="yes">Confirm cleanup</button></form></dialog>
+<dialog id="editor" aria-labelledby="editorTitle">
+<h2 id="editorTitle">Edit Compose</h2><code id="filename"></code>
+<textarea id="yaml" aria-label="Compose YAML" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off"></textarea>
+<div id="validation" role="alert"></div>
+<p>Saving validates the file. Use Update afterwards to apply it to the whole stack.</p>
+<div class="row"><button id="cancel">Cancel</button><button class="primary" id="save">Validate &amp; save</button></div>
+</dialog>
+<dialog id="creator" aria-labelledby="createTitle">
+<form id="createForm" autocomplete="off" method="post">
+<h2 id="createTitle">New stack</h2>
+<label for="stackName">Stack name</label>
+<input id="stackName" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]{0,62}" placeholder="my-service" autofocus spellcheck="false" autocapitalize="off">
+<small>Use lowercase letters, digits, hyphens and underscores. Start with a letter or digit.</small>
+<label for="composeText">compose.yml</label>
+<textarea required id="composeText" spellcheck="false" autocapitalize="off" placeholder="services:&#10;  web:&#10;    image: nginx:alpine"></textarea>
+<label for="envText">.env <span>Optional</span></label>
+<textarea id="envText" spellcheck="false" autocapitalize="off" placeholder="APP_PORT=8080"></textarea>
+<p id="transport" hidden>HTTP is unencrypted. Use HTTPS or an SSH tunnel for secrets.</p>
+<div role="alert" id="createError"></div>
+<div class="row"><button id="discard" type="button">Cancel</button><button type="submit" value="save">Create only</button><button type="submit" value="start" class="primary">Create and start</button></div>
+</form></dialog>
+<dialog id="viewer" aria-labelledby="logTitle">
+<div class="row"><h2 id="logTitle"></h2><button id="endLogs">Close</button></div>
+<div class="row logTools"><span id="live" role="status"></span><label><input id="follow" type="checkbox" checked> Auto-scroll</label><button id="reconnect">Reconnect</button></div>
+<pre id="output" tabindex="0"></pre>
+</dialog></html>
