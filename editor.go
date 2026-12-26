@@ -63,7 +63,7 @@ func (a *app) composeFile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	if name == a.self || a.inspect(name, path, false).Self {
+	if name == a.self || a.inspect(r.Context(), name, path, false).Self {
 		http.Error(w, "Stackkeeper is protected", 409)
 		return
 	}
@@ -104,7 +104,7 @@ func (a *app) composeFile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	candidate := a.inspect(name, filepath.Join(filepath.Dir(path), temp), false)
+	candidate := a.inspect(r.Context(), name, filepath.Join(filepath.Dir(path), temp), false)
 	if candidate.Project == "" {
 		http.Error(w, fmt.Sprintf("Compose config (exit %d)\n%s", candidate.Status.Code, candidate.Status.Error), 422)
 		return

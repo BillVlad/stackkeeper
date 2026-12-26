@@ -112,6 +112,15 @@ td span{white-space:nowrap}
 #removeForm label,#removeName{display:block;margin:16px 0 6px;overflow-wrap:anywhere}
 #removePassword{width:100%}
 #removeError{color:#ac2b2b;margin-top:8px;overflow-wrap:anywhere}
+#archiveForm,.proxyForm{text-align:left;margin-top:0}
+#archiveForm label,.proxyForm label{display:block;margin:16px 0}
+#archivePassword,.proxyForm input{display:block;width:100%;margin-top:5px;border:1px solid #8a9db5;border-radius:8px;font:inherit;padding:10px}
+#archiveDetails{overflow-wrap:anywhere}
+#archiveForm .row,.proxyForm .row{margin-top:16px}
+.modalStop{display:none;margin:12px 0 0 auto}
+dialog:has(form button:disabled) .modalStop{display:block}
+#logs:empty{display:none}
+@media(min-width:900px){nav{gap:8px}nav button{padding-inline:10px}nav strong{margin-right:12px}}
 #removeForm .row{justify-content:flex-end;margin-top:16px;gap:8px}
 @media(prefers-color-scheme:dark){
  #search,#removePassword{background:#172536;border-color:#405670}

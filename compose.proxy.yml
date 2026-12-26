@@ -1,0 +1,9 @@
+services:
+  stackkeeper:
+    volumes:
+      - type: bind
+        source: /run/stackkeeper-proxy
+        target: /run/stackkeeper-proxy
+        read_only: true
+        bind:
+          create_host_path: false

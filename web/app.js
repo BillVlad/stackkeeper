@@ -239,9 +239,9 @@ async function load(next=view) {
   $('notice').textContent = ''
   view = next
   const n = ++generation, stacks = view==='stacks'
-  $('stacks').classList.toggle('active',stacks)
-  $('disk').classList.toggle('active',!stacks)
-  $('title').textContent = t(stacks ? 'Compose stacks' : 'Disk & cache')
+  const views = {stacks:'Compose stacks',disk:'Disk & cache',archive:'Archive',proxy:'Docker proxy'}
+  for (const key of Object.keys(views)) $(key).classList.toggle('active',key===view)
+  $('title').textContent = t(views[view])
   $('newStack').hidden = $('buildLabel').hidden = $('all').hidden = !stacks
   $('filters').hidden = true
   $('all').disabled = true
@@ -256,9 +256,14 @@ async function load(next=view) {
       $('filters').hidden = false
       renderStacks()
     }
+    else if (view==='archive') renderArchive(data)
+    else if (view==='proxy') renderProxy(data)
     else renderDisk(data)
   } catch(e) {
-    if (n===generation) $('content').textContent = t(e.message)
+    if (n===generation) {
+      $('content').textContent = t(e.message)
+      if (view==='proxy') proxyHelp()
+    }
   }
 }
 async function* eventsFrom(response) {
@@ -333,13 +338,15 @@ async function run(action,name='',draft=null) {
   if (draft) for (const field of form.elements) field.disabled = true
   document.querySelectorAll('.action,#all,#close,#build').forEach(b=>b.disabled=true)
   $('activity').hidden = false
+  $('interrupt').hidden = false
+  $('interrupt').disabled = false
   $('operation').textContent = t('Running…')
   $('summary').replaceChildren()
   const logs = $('logs')
   const terminal = new ComposeTerminal(logs)
   logs.textContent = ''
   $('activity').scrollIntoView({block:'nearest'})
-  let done = false
+  let done = false, cancelled = false
   try {
     const response = draft ? await request('/api/'+action,draft) :
       await request('/api/run',{action,name,build:$('build').checked})
@@ -351,6 +358,7 @@ async function run(action,name='',draft=null) {
         search.value = $('state').value = $('health').value = ''
         $('activity').scrollIntoView({block:'nearest'})
       }
+      if (type==='cancelled') cancelled = true
       if (type==='log') {
         const follow = logs.scrollHeight - logs.scrollTop - logs.clientHeight < 24
         terminal.write(russian && value==='Starting…\n' ? 'Начало операции…\n' : value)
@@ -358,7 +366,7 @@ async function run(action,name='',draft=null) {
       } else if (type==='done') {
         terminal.finish()
         done = true
-        $('operation').textContent = t('Finished')
+        $('operation').textContent = t(cancelled?'Cancelled':'Finished')
         for (const [key,status] of Object.entries(value)) {
           const label = name || action==='all' ? key : t(actions.find(x=>x[0]===key)?.[1] || key)
           add($('summary'),'div',label+' · '+t(action==='create' && status==='Failed' ? 'Stack saved. Start failed.' : status),status==='Failed'||status==='Archive failed after down'?'failed':'')
@@ -377,6 +385,7 @@ async function run(action,name='',draft=null) {
     logs.append('\n'+t(e.message))
   } finally {
     busy = false
+    $('interrupt').hidden = true
     $('newStack').disabled = language.disabled = false
     if (draft) for (const field of form.elements) field.disabled = false
     if (removal.open) $('removePassword').focus()

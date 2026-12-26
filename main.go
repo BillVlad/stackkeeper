@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
@@ -29,6 +30,7 @@ type session struct {
 	signed  bool
 }
 type app struct {
+	active           *operation
 	root, self, user string
 	hash             []byte
 	secure           bool
@@ -50,6 +52,10 @@ func check(err error) {
 	}
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "proxy-helper" {
+		check(serveProxy())
+		return
+	}
 	a := &app{user: os.Getenv("AUTH_USER"), self: os.Getenv("SELF_STACK_NAME"), sessions: map[string]session{}, retry: map[string]time.Time{}}
 	if strings.TrimSpace(a.user) == "" {
 		log.Fatal("AUTH_USER required")
@@ -81,7 +87,7 @@ func main() {
 		check(err)
 	}
 	if a.self == "" {
-		result := a.capture("inspect", "--type", "container", "--format", "{{index .Config.Labels \"com.docker.compose.project\"}}", os.Getenv("HOSTNAME"))
+		result := a.capture(context.Background(), "inspect", "--type", "container", "--format", "{{index .Config.Labels \"com.docker.compose.project\"}}", os.Getenv("HOSTNAME"))
 		a.self = strings.TrimSpace(result.Output)
 		if result.Code != 0 || a.self == "" || a.self == "<no value>" {
 			log.Fatalf("Set SELF_STACK_NAME. Container inspection failed (exit %d) %s %s", result.Code, result.Output, result.Error)
@@ -222,22 +228,28 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch route {
+	case "GET /api/operation", "POST /api/cancel":
+		a.operationStatus(w, r)
+	case "GET /api/archive", "POST /api/archive":
+		a.archive(w, r)
+	case "GET /api/proxy", "POST /api/proxy":
+		a.proxy(w, r)
 	case "GET /":
 		page(w, "index.html", s)
-	case "GET /app.js", "GET /style.css", "GET /language.js", "GET /terminal.js":
+	case "GET /app.js", "GET /style.css", "GET /language.js", "GET /terminal.js", "GET /management.js":
 		http.FileServer(http.FS(assets)).ServeHTTP(w, withWebPath(r))
 	case "POST /logout":
 		a.issue(w, id, false)
 		w.WriteHeader(204)
 	case "GET /api/stacks":
-		stacks, err := a.discover(true)
+		stacks, err := a.discover(r.Context(), true)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}
 		respond(w, stacks)
 	case "GET /api/disk":
-		a.disk(w)
+		a.disk(r.Context(), w)
 	case "GET /api/logs":
 		a.logs(w, r, id, s)
 	case "POST /api/run":

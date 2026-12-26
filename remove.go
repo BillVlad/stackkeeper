@@ -53,6 +53,8 @@ func (a *app) removeStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer a.busy.Unlock()
+	ctx, finish := a.beginOperation()
+	defer finish()
 	if !a.verifyPassword(w, r, false) {
 		return
 	}
@@ -62,7 +64,7 @@ func (a *app) removeStack(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid stack", 400)
 		return
 	}
-	item := a.inspect(name, path, false)
+	item := a.inspect(ctx, name, path, false)
 	if item.Self {
 		http.Error(w, "Stackkeeper is protected", 409)
 		return
@@ -71,7 +73,7 @@ func (a *app) removeStack(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Stack changed. Refresh and retry.", 409)
 		return
 	}
-	stacks, err := a.discover(false)
+	stacks, err := a.discover(ctx, false)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
@@ -103,7 +105,7 @@ func (a *app) removeStack(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	s := stream{w}
 	status := "Failed"
-	if a.step(s, "compose", "-f", path, "-p", item.Project, "down") {
+	if a.step(ctx, s, "compose", "-f", path, "-p", item.Project, "down") && ctx.Err() == nil {
 		status = "Archive failed after down"
 		after, statErr := root.Lstat(name)
 		if statErr == nil && os.SameFile(before, after) {
@@ -117,6 +119,9 @@ func (a *app) removeStack(w http.ResponseWriter, r *http.Request) {
 	}
 	if status != "Archived" {
 		root.Remove(bucket)
+		if ctx.Err() != nil && status == "Failed" {
+			status = "Cancelled"
+		}
 	}
-	s.send("done", map[string]string{name: status})
+	finishOperation(ctx, s, map[string]string{name: status})
 }

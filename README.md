@@ -44,7 +44,7 @@ Select **Remove**, check the directory and project, and enter the current Stackk
 
 After a successful shutdown the entire directory is moved to `STACKS_DIR/.stackkeeper-archive/<timestamp>-<suffix>/<original-name>`. The output shows the archive path. The archive is excluded from discovery. Archived files still take up disk space and may contain secrets. A failed shutdown leaves the directory in place.
 
-To restore a stack, make sure its original name and path are unused, move the archived directory back to its original location, refresh the list and choose **Start**.
+Open **Archive** to see saved copies. **Restore** moves the directory back without starting any containers. Choose **Start** in Stacks when ready. An occupied original path blocks restoration. **Delete permanently** recursively deletes only the selected archived directory, including its local data and secrets. Docker volumes are left alone. Both actions require your Stackkeeper password. The archive is on the same host and does not replace a backup.
 
 Edit Compose opens the selected UTF-8 Compose file (up to 1 MiB). Validate & save runs Compose configuration validation and replaces the file atomically. Reopen after a conflict. Use Update to deploy the saved changes. The updater project is protected. The editor requires a writable stack mount. Existing installations must change the stack mount from read-only to read-write and recreate Stackkeeper.
 
@@ -56,11 +56,30 @@ Start runs `compose up -d --no-recreate`, creating missing containers and starti
 
 Logs shows the last 200 lines for one container and follows new output with timestamps. The browser keeps a limited history. Close the dialog to disconnect. Reconnect after a stop, or refresh the stack list after a container is replaced. Log access requires a signed-in session and a container belonging to a discovered stack. Logs may contain secrets.
 
+**Stop operation** cancels the active Docker CLI process group and skips later commands in the queue. Closing the page alone does not stop work. Reload the page to regain the stop button. Docker may finish requests it has already received. Inspect the resulting state before retrying. Completed changes cannot be undone by cancellation.
+
 Switch between Russian (default) and English on the sign-in page or navigation bar. The browser remembers the choice. The interface follows the system light or dark preference. Container and action logs support ANSI colors and highlight common plain-text log levels. Docker output stays in its original language.
 
 ## Disk & cache
 
 Review Docker usage and optional BuildKit details. Each cleanup requires confirmation and affects the entire Docker daemon. Removing stopped containers discards their writable layers. Unused image cleanup can remove images needed to restart stacks after their containers were removed. System cleanup also removes stopped containers. No cleanup targets volumes.
+
+## Optional Docker Engine proxy
+
+For a rootful Linux Docker Engine using systemd, the standard `docker.service` and `/etc/docker/daemon.json`. Check [Docker's daemon proxy guide](https://docs.docker.com/engine/daemon/proxy/) first. Docker Desktop, rootless engines, custom config paths and conflicting daemon flags are outside this helper's scope.
+
+Run the following from the checked-out project on the Docker host. Review the installer before running it as root. The helper is optional. The ordinary Compose file works without it.
+
+```sh
+sudo bash install-proxy.sh
+docker compose -f compose.yml -f compose.proxy.yml up -d --build
+```
+
+Keep both `-f` arguments for future deployments. The host helper listens on a root-only Unix socket under `/run/stackkeeper-proxy`. The override mounts that directory read-only into Stackkeeper. No TCP listener or host configuration directory is exposed. To uninstall, redeploy with just `compose.yml` and disable the service with `sudo systemctl disable --now stackkeeper-proxy`. This leaves the current daemon configuration in place.
+
+In **Docker proxy**, enter the full replacement HTTP and HTTPS proxy URLs and optional comma-separated NO_PROXY entries. A typical HTTPS proxy URL is `http://proxy.example:3128`. Use HTTPS or an SSH tunnel to reach Stackkeeper. Enter the Stackkeeper password and confirm. Existing URLs are never returned to the browser. **Remove proxy** clears the daemon's JSON proxy section. Environment variables set elsewhere may still take effect.
+
+**Applying changes restarts Docker on the entire host.** This can stop containers and disconnect Stackkeeper. Have SSH access ready. The helper preserves other daemon options, backs up an existing file to `/etc/docker/daemon.json.stackkeeper.bak`, validates the replacement with `dockerd --validate` and schedules a restart. If restart fails it attempts to restore the previous file and restart again. This cannot detect an unreachable proxy. Sign back in to check the status. For recovery inspect `sudo journalctl -u docker -u stackkeeper-proxy`. The configuration and backup may hold plaintext credentials.
 
 ## Tests
 

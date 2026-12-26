@@ -96,8 +96,8 @@ func rows[T any](raw string) ([]T, error) {
 		out = append(out, *row)
 	}
 }
-func (a *app) command(stdout, stderr io.Writer, args ...string) int {
-	ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
+func (a *app) command(parent context.Context, stdout, stderr io.Writer, args ...string) int {
+	ctx, cancel := context.WithTimeout(parent, a.timeout)
 	defer cancel()
 	return dockerCommand(ctx, stdout, stderr, args...)
 }
@@ -118,6 +118,9 @@ func dockerCommand(ctx context.Context, stdout, stderr io.Writer, args ...string
 	}
 	if ctx.Err() != nil {
 		fmt.Fprintln(stderr, ctx.Err())
+		if ctx.Err() == context.Canceled {
+			return 130
+		}
 		return 124
 	}
 	var ex *exec.ExitError
@@ -127,14 +130,14 @@ func dockerCommand(ctx context.Context, stdout, stderr io.Writer, args ...string
 	fmt.Fprintln(stderr, err)
 	return -1
 }
-func (a *app) capture(args ...string) result {
+func (a *app) capture(ctx context.Context, args ...string) result {
 	var out, diag bytes.Buffer
-	code := a.command(&out, &diag, args...)
+	code := a.command(ctx, &out, &diag, args...)
 	return result{code, out.String(), diag.String()}
 }
-func (a *app) inspect(name, path string, status bool) stack {
+func (a *app) inspect(ctx context.Context, name, path string, status bool) stack {
 	s := stack{Name: name, Path: path, Self: name == a.self}
-	cfg := a.capture("compose", "-f", path, "config", "--format", "json")
+	cfg := a.capture(ctx, "compose", "-f", path, "config", "--format", "json")
 	var p struct{ Name string }
 	if cfg.Code != 0 || json.Unmarshal([]byte(cfg.Output), &p) != nil || p.Name == "" {
 		cfg.Output = ""
@@ -145,7 +148,7 @@ func (a *app) inspect(name, path string, status bool) stack {
 	s.Project = p.Name
 	s.Self = s.Self || p.Name == a.self
 	if status {
-		s.Status = a.capture("compose", "-f", path, "ps", "--all", "--format", "json")
+		s.Status = a.capture(ctx, "compose", "-f", path, "ps", "--all", "--format", "json")
 		if s.Status.Code == 0 {
 			var err error
 			s.Containers, err = rows[container](s.Status.Output)
@@ -158,7 +161,7 @@ func (a *app) inspect(name, path string, status bool) stack {
 	}
 	return s
 }
-func (a *app) discover(status bool) ([]stack, error) {
+func (a *app) discover(ctx context.Context, status bool) ([]stack, error) {
 	if _, err := canonical(a.root); err != nil {
 		return nil, err
 	}
@@ -168,24 +171,27 @@ func (a *app) discover(status bool) ([]stack, error) {
 	}
 	list := []stack{}
 	for _, d := range dirs {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if !d.IsDir() {
 			continue
 		}
 		if path, err := a.locate(d.Name()); err == nil {
-			list = append(list, a.inspect(d.Name(), path, status))
+			list = append(list, a.inspect(ctx, d.Name(), path, status))
 		}
 	}
 	return list, nil
 }
-func (a *app) disk(w http.ResponseWriter) {
-	df := a.capture("system", "df", "--format", "json")
+func (a *app) disk(ctx context.Context, w http.ResponseWriter) {
+	df := a.capture(ctx, "system", "df", "--format", "json")
 	items, err := rows[usage](df.Output)
 	if err != nil {
 		df.Error += err.Error()
 	} else if df.Code == 0 {
 		df.Output = ""
 	}
-	respond(w, map[string]any{"df": df, "items": items, "buildx": a.capture("buildx", "du")})
+	respond(w, map[string]any{"df": df, "items": items, "buildx": a.capture(ctx, "buildx", "du")})
 }
 
 var clean = map[string][]string{
@@ -209,12 +215,13 @@ func (s stream) send(event string, v any) {
 	s.w.(http.Flusher).Flush()
 }
 func (s stream) Write(p []byte) (int, error) { s.send("log", string(p)); return len(p), nil }
-func (a *app) step(s stream, args ...string) bool {
+func (a *app) step(ctx context.Context, s stream, args ...string) bool {
 	s.send("log", "\n$ docker "+strings.Join(args, " ")+"\n")
-	code := a.command(s, s, args...)
+	code := a.command(ctx, s, s, args...)
 	s.send("log", fmt.Sprintf("\n[exit %d]\n", code))
 	return code == 0
 }
+
 var lifecycle = map[string][]string{
 	"start":   {"up", "-d", "--no-recreate"},
 	"stop":    {"stop"},
@@ -227,6 +234,8 @@ func (a *app) run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer a.busy.Unlock()
+	ctx, finish := a.beginOperation()
+	defer finish()
 	action := r.PostFormValue("action")
 	control, manage := lifecycle[action]
 	args, prune := clean[action]
@@ -235,8 +244,12 @@ func (a *app) run(w http.ResponseWriter, r *http.Request) {
 	case prune:
 	case action == "all":
 		var err error
-		list, err = a.discover(false)
+		list, err = a.discover(ctx, false)
 		if err != nil {
+			if ctx.Err() != nil {
+				http.Error(w, "Cancelled", 409)
+				return
+			}
 			http.Error(w, err.Error(), 500)
 			return
 		}
@@ -247,7 +260,7 @@ func (a *app) run(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid stack", 400)
 			return
 		}
-		item := a.inspect(name, path, false)
+		item := a.inspect(ctx, name, path, false)
 		if item.Self {
 			http.Error(w, "Stackkeeper is protected", 409)
 			return
@@ -265,14 +278,19 @@ func (a *app) run(w http.ResponseWriter, r *http.Request) {
 	record := func(name string, ok bool) {
 		if ok {
 			summary[name] = "Succeeded"
+		} else if ctx.Err() != nil {
+			summary[name] = "Cancelled"
 		} else {
 			summary[name] = "Failed"
 		}
 	}
 	if prune {
-		record(action, a.step(s, args...))
+		record(action, a.step(ctx, s, args...))
 	}
 	for _, item := range list {
+		if ctx.Err() != nil {
+			break
+		}
 		name := item.Name
 		if item.Self {
 			summary[name] = "Skipped (self)"
@@ -291,18 +309,21 @@ func (a *app) run(w http.ResponseWriter, r *http.Request) {
 		}
 		base := []string{"compose", "-f", path, "-p", item.Project}
 		if manage {
-			record(name, a.step(s, append(base, control...)...))
+			record(name, a.step(ctx, s, append(base, control...)...))
 			continue
 		}
-		ok := a.step(s, append(base, "pull", "--ignore-buildable")...)
+		ok := a.step(ctx, s, append(base, "pull", "--ignore-buildable")...)
+		if ctx.Err() != nil {
+			ok = false
+		}
 		if ok {
 			up := append(base, "up", "-d")
 			if r.PostFormValue("build") == "true" {
 				up = append(up, "--build")
 			}
-			ok = a.step(s, up...)
+			ok = a.step(ctx, s, up...)
 		}
 		record(name, ok)
 	}
-	s.send("done", summary)
+	finishOperation(ctx, s, summary)
 }

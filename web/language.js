@@ -8,6 +8,15 @@ language.onchange = () => {
   location.reload()
 }
 const translations = new Map(Object.entries({
+ 'Archive':'Архив','Restore':'Восстановить','Delete permanently':'Удалить навсегда',
+ 'Cannot open archive':'Не удалось открыть архив','Archive entry changed':'Запись архива изменилась. Обновите список.',
+ 'Archive contains a mount':'Внутри архива есть точка монтирования. Удаление запрещено.',
+ 'Docker proxy':'Прокси Docker','Stop operation':'Прервать','Cancelled':'Прервано',
+ 'Saved; startup cancelled':'Файлы сохранены, запуск прерван','context canceled':'Прервано',
+ 'Operation already ended':'Операция уже завершилась','Proxy helper unavailable':'Помощник прокси не подключён',
+ 'Invalid proxy settings':'Проверьте адреса прокси. Допустимы схемы http:// и https://.',
+ 'Docker configuration rejected':'Docker отклонил конфигурацию. Проверьте настройки и версию Docker Engine.',
+ 'Cannot read daemon.json':'Не удалось прочитать daemon.json','Backup failed':'Не удалось сохранить резервную копию',
  'Stack or container name':'Имя стека или контейнера','Remove':'Удалить','Remove stack':'Удаление стека',
  'Compose down removes containers and their writable layers, and removes project networks. Volumes are kept. The stack directory moves to .stackkeeper-archive/.':'Команда docker compose down удалит контейнеры с изменениями внутри них и сети проекта. Тома сохранятся. Папка стека переместится в .stackkeeper-archive/.',
  'Stackkeeper password':'Пароль Stackkeeper','Remove and archive':'Удалить и архивировать',

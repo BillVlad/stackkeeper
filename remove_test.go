@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -96,7 +97,7 @@ fi
 			if string(data) != "KEY=test" {
 				t.Fatal("missing archive data")
 			}
-			items, err := a.discover(false)
+			items, err := a.discover(context.Background(), false)
 			must(err)
 			if len(items) != 0 {
 				t.Fatal(items)

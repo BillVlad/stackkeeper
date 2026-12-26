@@ -8,7 +8,7 @@ import (
 )
 
 type logWriter struct {
-	ctx context.Context
+	ctx   context.Context
 	lines chan string
 }
 
@@ -29,7 +29,7 @@ func (a *app) logs(w http.ResponseWriter, r *http.Request, sid string, user sess
 		return
 	}
 	// Check membership again in case the stack was recreated.
-	item := a.inspect(name, path, true)
+	item := a.inspect(r.Context(), name, path, true)
 	if item.Project == "" || item.Status.Code != 0 {
 		http.Error(w, fmt.Sprintf("Docker (exit %d)\n%s%s", item.Status.Code, item.Status.Error, item.Status.Output), 502)
 		return

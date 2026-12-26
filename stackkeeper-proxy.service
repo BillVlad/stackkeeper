@@ -1,0 +1,22 @@
+[Unit]
+Description=Stackkeeper Docker proxy helper
+After=local-fs.target
+Before=docker.service
+
+[Service]
+Type=simple
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/local/libexec/stackkeeper-proxy proxy-helper
+RuntimeDirectory=stackkeeper-proxy
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/etc/docker /run/stackkeeper-proxy
+
+[Install]
+WantedBy=multi-user.target

@@ -18,6 +18,8 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer a.busy.Unlock()
+	ctx, finish := a.beginOperation()
+	defer finish()
 	name, yaml, env := r.PostFormValue("name"), r.PostFormValue("text"), r.PostFormValue("env")
 	if !stackName.MatchString(name) || name == a.self {
 		http.Error(w, "Invalid or reserved stack name", 400)
@@ -97,7 +99,7 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid stack", 400)
 		return
 	}
-	item := a.inspect(name, path, false)
+	item := a.inspect(ctx, name, path, false)
 	if item.Project == "" {
 		// Compose diagnostics may quote private .env values.
 		http.Error(w, fmt.Sprintf("Invalid Compose configuration (exit %d)", item.Status.Code), 422)
@@ -107,7 +109,7 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Compose project name must match the new stack name", 409)
 		return
 	}
-	stacks, err := a.discover(false)
+	stacks, err := a.discover(ctx, false)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
@@ -118,7 +120,7 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	existing := a.capture("ps", "-aq", "--filter", "label=com.docker.compose.project="+name)
+	existing := a.capture(ctx, "ps", "-aq", "--filter", "label=com.docker.compose.project="+name)
 	if existing.Code != 0 {
 		http.Error(w, fmt.Sprintf("Docker (exit %d)\n%s%s", existing.Code, existing.Error, existing.Output), 502)
 		return
@@ -131,6 +133,10 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
+	if ctx.Err() != nil {
+		http.Error(w, "Cancelled", 409)
+		return
+	}
 	committed = true
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -139,9 +145,12 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	status := "Saved"
 	if r.PostFormValue("start") == "true" {
 		status = "Succeeded"
-		if !a.step(s, "compose", "-f", path, "-p", name, "up", "-d") {
+		if !a.step(ctx, s, "compose", "-f", path, "-p", name, "up", "-d") {
 			status = "Failed"
+			if ctx.Err() != nil {
+				status = "Saved; startup cancelled"
+			}
 		}
 	}
-	s.send("done", map[string]string{name: status})
+	finishOperation(ctx, s, map[string]string{name: status})
 }
