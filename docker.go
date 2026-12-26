@@ -107,11 +107,8 @@ func dockerCommand(ctx context.Context, stdout, stderr io.Writer, args ...string
 	// Stop CLI plugins with the parent on timeout.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	ansi := "never"
-	if _, live := stdout.(stream); live {
-		ansi = "always"
-	}
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "COMPOSE_ANSI=" + ansi, "COMPOSE_PROGRESS=plain"}
+	// Compose rejects forced ANSI with plain progress. The browser colors the stream.
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "COMPOSE_ANSI=never", "COMPOSE_PROGRESS=plain"}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.WaitDelay = 2 * time.Second

@@ -14,6 +14,10 @@ func TestControlsAndLogs(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	fake := `#!/bin/sh
+if [ "$1" = compose ] && [ "$COMPOSE_PROGRESS" = plain ] && [ "$COMPOSE_ANSI" = always ]; then
+  echo "incompatible Compose progress and ANSI settings" >&2
+  exit 1
+fi
 if [ "$1" = logs ]; then
   echo "output for $6"
   echo "stderr line" >&2
