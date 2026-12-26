@@ -127,7 +127,7 @@ func (a *app) validPost(r *http.Request, s session) bool {
 	}
 	return s.csrf != "" && subtle.ConstantTimeCompare([]byte(s.csrf), []byte(r.PostFormValue("csrf"))) == 1
 }
-func (a *app) login(w http.ResponseWriter, r *http.Request, id string) {
+func (a *app) verifyPassword(w http.ResponseWriter, r *http.Request, login bool) bool {
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 	a.mu.Lock()
 	now := time.Now()
@@ -139,18 +139,28 @@ func (a *app) login(w http.ResponseWriter, r *http.Request, id string) {
 	if _, ok := a.retry[ip]; ok {
 		a.mu.Unlock()
 		http.Error(w, "Wait 2 seconds before trying again", 429)
-		return
+		return false
 	}
 	a.retry[ip] = now.Add(2 * time.Second)
 	a.mu.Unlock()
 	pass := r.PostFormValue("password")
-	if len(pass) > 72 || bcrypt.CompareHashAndPassword(a.hash, []byte(pass)) != nil || r.PostFormValue("user") != a.user {
-		http.Error(w, "Invalid username or password", 401)
-		return
+	if pass == "" || len(pass) > 72 || bcrypt.CompareHashAndPassword(a.hash, []byte(pass)) != nil || (login && r.PostFormValue("user") != a.user) {
+		if login {
+			http.Error(w, "Invalid username or password", 401)
+		} else {
+			http.Error(w, "Incorrect password", 400)
+		}
+		return false
 	}
 	a.mu.Lock()
 	delete(a.retry, ip)
 	a.mu.Unlock()
+	return true
+}
+func (a *app) login(w http.ResponseWriter, r *http.Request, id string) {
+	if !a.verifyPassword(w, r, true) {
+		return
+	}
 	a.issue(w, id, true)
 	w.WriteHeader(204)
 }
@@ -234,6 +244,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.run(w, r)
 	case "POST /api/create":
 		a.create(w, r)
+	case "POST /api/remove":
+		a.removeStack(w, r)
 	case "GET /api/compose", "POST /api/compose":
 		a.composeFile(w, r)
 	default:

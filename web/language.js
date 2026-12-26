@@ -8,6 +8,14 @@ language.onchange = () => {
   location.reload()
 }
 const translations = new Map(Object.entries({
+ 'Stack or container name':'Имя стека или контейнера','Remove':'Удалить','Remove stack':'Удаление стека',
+ 'Compose down removes containers and their writable layers, and removes project networks. Volumes are kept. The stack directory moves to .stackkeeper-archive/.':'Команда docker compose down удалит контейнеры с изменениями внутри них и сети проекта. Тома сохранятся. Папка стека переместится в .stackkeeper-archive/.',
+ 'Stackkeeper password':'Пароль Stackkeeper','Remove and archive':'Удалить и архивировать',
+ 'Incorrect password':'Неверный пароль','Wait 2 seconds before trying again':'Повторите попытку через 2 секунды',
+ 'Stack changed. Refresh and retry.':'Стек изменился. Обновите список и повторите попытку.',
+ 'Multiple stacks share this project':'Несколько стеков используют одно имя проекта',
+ 'Archived':'Перенесён в архив','Archive failed after down':'Контейнеры удалены, но перенести папку в архив не удалось',
+ 'Preparing…':'Подготовка…','Cannot prepare archive':'Не удалось подготовить архив',
  '+ New stack':'+ Новый стек','New stack':'Новый стек','Stack name':'Название стека',
  'Use lowercase letters, digits, hyphens and underscores. Start with a letter or digit.':'Начните с латинской буквы или цифры. Допустимы строчные латинские буквы, цифры, дефис и подчёркивание.',
  'Optional':'Необязательно','Create only':'Только создать','Create and start':'Создать и запустить',

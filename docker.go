@@ -47,7 +47,7 @@ func canonical(dir string) (string, error) {
 	return real, nil
 }
 func (a *app) locate(name string) (string, error) {
-	if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.ContainsAny(name, "/\\") {
+	if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || name == archiveDir || strings.ContainsAny(name, "/\\") {
 		return "", errors.New("invalid stack name")
 	}
 	dir := filepath.Join(a.root, name)

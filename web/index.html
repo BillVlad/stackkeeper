@@ -6,7 +6,8 @@
 <button id="stacks" class="active">Stacks</button><button id="disk">Disk &amp; cache</button><select id="language" aria-label="Язык / Language"><option value="ru">Русский</option><option value="en">English</option></select><button id="logout">Sign out</button></nav></header>
 <main><div class="row"><h1 id="title">Compose stacks</h1><button id="refresh">↻ &nbsp; Refresh</button>
 <label id="buildLabel"><input type="checkbox" id="build"> Rebuild (--build)</label><button id="all">Update all</button><button class="primary" id="newStack">+ New stack</button></div>
-<div id="filters"><label>State <select id="state">
+<div id="filters"><input type="search" id="search" autocomplete="off" spellcheck="false">
+<label>State <select id="state">
 <option value="">All states</option><option>Running</option><option>Exited</option><option>Dead</option><option>Paused</option><option>Restarting</option><option>Created</option><option>Removing</option><option>No containers</option><option>Error</option>
 </select></label>
 <label>Health <select id="health"><option value="">All health checks</option><option>Healthy</option><option>Unhealthy</option><option>Starting</option><option>No check</option></select></label>
@@ -14,6 +15,17 @@
 <p id="error" role="alert"></p><section hidden id="activity"><div class="row"><h2 id="operation"></h2><button id="close">Close</button></div><pre id="logs"></pre><div id="summary"></div></section>
 <p id="notice" role="status"></p><div id="content"></div></main>
 <dialog id="cleanup"><h2 id="question"></h2><p id="warning"></p><form method="dialog"><button>Cancel</button> <button class="danger" value="yes">Confirm cleanup</button></form></dialog>
+<dialog id="removeStack" aria-labelledby="removeTitle">
+<form id="removeForm" method="post">
+<h2 id="removeTitle">Remove stack</h2>
+<strong id="removeName"></strong><code id="removePath"></code>
+<p>Compose down removes containers and their writable layers, and removes project networks. Volumes are kept. The stack directory moves to .stackkeeper-archive/.</p>
+<label for="removePassword">Stackkeeper password</label>
+<input id="removePassword" type="password" required autocomplete="current-password" autofocus>
+<p id="removeTransport" hidden>HTTP is unencrypted. Use HTTPS or an SSH tunnel for secrets.</p>
+<div id="removeError" role="alert"></div>
+<div class="row"><button id="cancelRemove" type="button">Cancel</button><button type="submit" class="danger">Remove and archive</button></div>
+</form></dialog>
 <dialog id="editor" aria-labelledby="editorTitle">
 <h2 id="editorTitle">Edit Compose</h2><code id="filename"></code>
 <textarea id="yaml" aria-label="Compose YAML" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off"></textarea>

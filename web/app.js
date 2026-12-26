@@ -39,23 +39,31 @@ function message(parent, result) {
     add(parent,'pre',t('Exit')+' '+result.Code+'\n'+result.Error+result.Output)
 }
 let stacksData = []
-function matchStack(item,state,health) {
+function matchStack(item,state,health,query='') {
   const rows = item.Containers || []
+  const named = [item.Name,item.Project].some(name => (name||'').toLowerCase().includes(query))
   const error = item.Status.Code !== 0 || !item.Project || !item.Containers
-  if (state==='error') return error && !health
-  if (!rows.length) return !health && (!state || (!error && state==='no containers'))
-  return rows.some(c => (!state || c.State.toLowerCase()===state) &&
+  if (state==='error') return named && error && !health
+  if (!rows.length) return named && !health && (!state || (!error && state==='no containers'))
+  return rows.some(c => (named || (c.Name||'').toLowerCase().includes(query)) &&
+    (!state || c.State.toLowerCase()===state) &&
     (!health || (c.Health || 'no check').toLowerCase()===health))
 }
+const search = $('search')
+search.placeholder = t('Stack or container name')
+search.setAttribute('aria-label',search.placeholder)
+search.oninput = renderStacks
 function renderStacks() {
   const state = $('state').value.toLowerCase(), health = $('health').value.toLowerCase()
-  const items = stacksData.filter(x => matchStack(x,state,health))
+  const query = search.value.trim().toLowerCase()
+  const items = stacksData.filter(x => matchStack(x,state,health,query))
   $('content').replaceChildren()
   $('count').textContent = russian ? 'Стеков показано '+items.length+' из '+stacksData.length : items.length+' of '+stacksData.length+' stacks'
-  $('reset').disabled = !state && !health
+  const filtered = !!(state || health || query)
+  $('reset').disabled = !filtered
   if (!items.length) add($('content'),'section',t(stacksData.length ? 'No stacks match these filters.' : 'No Compose files found in first-level stack directories.'))
-  $('all').disabled = busy || !!state || !!health || !items.some(x => !x.Self)
-  $('all').title = state || health ? t('Reset filters to update all stacks') : ''
+  $('all').disabled = busy || filtered || !items.some(x => !x.Self)
+  $('all').title = filtered ? t('Reset filters to update all stacks') : ''
   for (const item of items) {
     const card = add($('content'),'section')
     const row = add(card,'div','','row')
@@ -79,6 +87,9 @@ function renderStacks() {
       const b = add(tools,'button',t('Update'),'action primary')
       b.disabled = busy || !item.Project
       b.onclick = () => run('update',item.Name)
+      const remove = add(tools,'button',t('Remove'),'action stop')
+      remove.disabled = busy || !item.Project
+      remove.onclick = () => confirmRemoval(item)
     }
     message(card,item.Status)
     if (item.Containers?.length) table(card,['Service','Container','Image','State','Health',''],item.Containers.map(c=>{
@@ -93,8 +104,28 @@ function renderStacks() {
 }
 $('state').onchange = $('health').onchange = renderStacks
 $('reset').onclick = () => {
-  $('state').value = $('health').value = ''
+  search.value = $('state').value = $('health').value = ''
   renderStacks()
+}
+const removal = $('removeStack'), removeForm = $('removeForm')
+removal.oncancel = e => { if (busy) e.preventDefault() }
+removal.onclose = () => removeForm.reset()
+$('cancelRemove').onclick = () => removal.close()
+function confirmRemoval(item) {
+  removeForm.reset()
+  $('removeTransport').hidden = location.protocol==='https:'
+  $('removeName').textContent = item.Name+' · '+item.Project
+  $('removePath').textContent = item.Path
+  $('removeError').textContent = ''
+  removeForm.onsubmit = e => {
+    e.preventDefault()
+    if (busy) return
+    const password = $('removePassword').value
+    $('removePassword').value = ''
+    $('removeError').textContent = t('Preparing…')
+    run('remove',item.Name,{name:item.Name,project:item.Project,path:item.Path,password})
+  }
+  removal.showModal()
 }
 const editor = $('editor'), yaml = $('yaml')
 let original = '', saving = false
@@ -297,7 +328,9 @@ async function run(action,name='',draft=null) {
   if (busy) return
   busy = true
   $('newStack').disabled = language.disabled = true
-  if (draft) for (const field of createForm.elements) field.disabled = true
+  const deleting = action==='remove'
+  const form = deleting ? removeForm : createForm
+  if (draft) for (const field of form.elements) field.disabled = true
   document.querySelectorAll('.action,#all,#close,#build').forEach(b=>b.disabled=true)
   $('activity').hidden = false
   $('operation').textContent = t('Running…')
@@ -308,13 +341,14 @@ async function run(action,name='',draft=null) {
   $('activity').scrollIntoView({block:'nearest'})
   let done = false
   try {
-    const response = draft ? await request('/api/create',draft) :
+    const response = draft ? await request('/api/'+action,draft) :
       await request('/api/run',{action,name,build:$('build').checked})
+    if (deleting) removal.close()
     for await (const [type,value] of eventsFrom(response)) {
       if (type==='created') {
         createForm.reset()
         creator.close()
-        $('state').value = $('health').value = ''
+        search.value = $('state').value = $('health').value = ''
         $('activity').scrollIntoView({block:'nearest'})
       }
       if (type==='log') {
@@ -327,14 +361,14 @@ async function run(action,name='',draft=null) {
         $('operation').textContent = t('Finished')
         for (const [key,status] of Object.entries(value)) {
           const label = name || action==='all' ? key : t(actions.find(x=>x[0]===key)?.[1] || key)
-          add($('summary'),'div',label+' · '+t(draft && status==='Failed' ? 'Stack saved. Start failed.' : status),status==='Failed'?'failed':'')
+          add($('summary'),'div',label+' · '+t(action==='create' && status==='Failed' ? 'Stack saved. Start failed.' : status),status==='Failed'||status==='Archive failed after down'?'failed':'')
         }
       }
     }
     if (!done) throw Error(t('Stream interrupted. Check Docker status before retrying.'))
   } catch(e) {
-    if (draft && creator.open) {
-      $('createError').textContent = t(e.message)
+    if (draft && (creator.open || removal.open)) {
+      $(deleting?'removeError':'createError').textContent = t(e.message)
       $('activity').hidden = true
       return
     }
@@ -344,9 +378,11 @@ async function run(action,name='',draft=null) {
   } finally {
     busy = false
     $('newStack').disabled = language.disabled = false
-    if (draft) for (const field of createForm.elements) field.disabled = false
+    if (draft) for (const field of form.elements) field.disabled = false
+    if (removal.open) $('removePassword').focus()
     $('build').disabled = $('close').disabled = false
-    load()
+    if (deleting && removal.open) renderStacks()
+    else load()
   }
 }
 $('stacks').onclick = () => load('stacks')

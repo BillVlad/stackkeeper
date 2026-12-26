@@ -36,7 +36,15 @@ Select **New stack** and enter a unique lowercase project name, the contents of 
 
 ### Filters and editing
 
-State and Health match the same container. Matching cards show the entire stack. Reset filters to enable Update all. Exited includes stopped containers. Dead is a separate Docker state.
+Search filters the current list as you type. It matches part of a stack directory, Compose project or container name regardless of case. Container name, State and Health must match the same container. Matching cards show the entire stack. Reset filters to enable Update all. Exited includes stopped containers. Dead is a separate Docker state.
+
+### Removing and restoring stacks
+
+Select **Remove**, check the directory and project, and enter the current Stackkeeper password. Use HTTPS or an SSH tunnel to protect the password. Stackkeeper runs `docker compose down` without volume deletion. Containers and their writable layers are removed. Docker volumes are retained, though anonymous volumes may need to be reattached manually.
+
+After a successful shutdown the entire directory is moved to `STACKS_DIR/.stackkeeper-archive/<timestamp>-<suffix>/<original-name>`. The output shows the archive path. The archive is excluded from discovery. Archived files still take up disk space and may contain secrets. A failed shutdown leaves the directory in place.
+
+To restore a stack, make sure its original name and path are unused, move the archived directory back to its original location, refresh the list and choose **Start**.
 
 Edit Compose opens the selected UTF-8 Compose file (up to 1 MiB). Validate & save runs Compose configuration validation and replaces the file atomically. Reopen after a conflict. Use Update to deploy the saved changes. The updater project is protected. The editor requires a writable stack mount. Existing installations must change the stack mount from read-only to read-write and recreate Stackkeeper.
 
