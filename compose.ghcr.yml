@@ -1,0 +1,4 @@
+services:
+  stackkeeper:
+    build: !reset null
+    image: ${STACKKEEPER_IMAGE:?Set STACKKEEPER_IMAGE in .env}

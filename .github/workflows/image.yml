@@ -1,0 +1,52 @@
+name: Publish container image
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: stackkeeper-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Test the dashboard and registry deployment
+        run: |
+          node --test tests/*.test.js
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          export STACKKEEPER_IMAGE="$image:latest" STACKS_DIR=/srv/stacks AUTH_USER=operator
+          docker compose -f compose.yml -f compose.ghcr.yml config --format json |
+            jq -e '.services.stackkeeper | .image == env.STACKKEEPER_IMAGE and .build == null'
+
+      - name: Sign in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Test, build and publish
+        run: |
+          docker buildx create --driver docker-container --use
+          docker buildx build --push --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:sha-$GITHUB_SHA" --tag "$IMAGE:latest" .
+
+      - name: Verify published platforms
+        run: |
+          docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" --raw |
+            jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | contains(["amd64","arm64"])'
+          docker buildx imagetools inspect "$IMAGE:latest"

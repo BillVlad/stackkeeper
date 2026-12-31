@@ -16,9 +16,21 @@ htpasswd -nBC 12 operator
 ```
 
 3. Edit `.env`. Set `STACKS_DIR`, `AUTH_USER` and the single-quoted bcrypt hash without the username prefix. Use a password of at most 72 bytes. If embedding a hash directly in Compose YAML, double every dollar sign, as in `AUTH_PASSWORD_HASH: "$$2y$$12$$..."`. Prefer the single-quoted value in `.env` with ordinary dollar signs.
-4. Run `docker compose up -d --build` and open [localhost:8080](http://127.0.0.1:8080). The example publishes only on the host loopback interface. For a remote machine, use `ssh -N -L 8080:127.0.0.1:8080 user@host`. For HTTPS set `SESSION_SECURE=true`, preserve the original Host including port, disable response buffering and allow long streaming requests. Keep the internal listening port and Compose port mapping in sync.
+4. Run `docker compose up -d --build` for a local build or follow [Prebuilt image](#prebuilt-image) below. Open [localhost:8080](http://127.0.0.1:8080). The example publishes only on the host loopback interface. For a remote machine, use `ssh -N -L 8080:127.0.0.1:8080 user@host`. For HTTPS set `SESSION_SECURE=true`, preserve the original Host including port, disable response buffering and allow long streaming requests. Keep the internal listening port and Compose port mapping in sync.
 
 The first build needs registry and Go module access. Image pulls require access to their registries. Sessions expire after 24 hours or on restart. The plaintext password fallback logs a warning. A missing user or password stops startup.
+
+### Prebuilt image
+
+GitHub Actions publishes Linux AMD64 and ARM64 images to GHCR on pushes to `master`. Use `latest` or pin a build with `sha-<full commit SHA>`. In `.env`, set `STACKKEEPER_IMAGE=ghcr.io/OWNER/stackkeeper:latest` with the lowercase repository owner. For a private package, [sign in to GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry) with package read access first.
+
+Run this for installation and updates with Docker Compose v2 supporting [!reset](https://docs.docker.com/reference/compose-file/merge/#reset-value).
+
+```sh
+docker compose -f compose.yml -f compose.ghcr.yml up -d --pull always --no-build
+```
+
+If you use the optional host proxy helper, include `-f compose.proxy.yml` after the other files. Update Stackkeeper itself from the host, since its dashboard protects its own stack.
 
 ## Stacks
 
