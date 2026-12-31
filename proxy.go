@@ -165,7 +165,7 @@ func (h *proxyHelper) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer h.mu.Unlock()
 	raw, err := readDaemon(h.path)
 	config := map[string]json.RawMessage{}
-	if err != nil || (raw != nil && json.Unmarshal(raw, &config) != nil) || config == nil {
+	if err != nil || (len(bytes.TrimSpace(raw)) > 0 && json.Unmarshal(raw, &config) != nil) || config == nil {
 		http.Error(w, "Cannot read daemon.json", 409)
 		return
 	}

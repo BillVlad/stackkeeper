@@ -35,10 +35,27 @@ async function dashboard(stacks,readOnly=false) {
     return {ok:true, json:async () => stacks}
   }
   const code = fs.readFileSync(require.resolve('../web/app.js'),'utf8')
-  vm.runInNewContext(code,{document,window:{},location:{hostname:'localhost'},fetch,t:x=>x,russian:false})
+  const context = vm.createContext({document,window:{},location:{hostname:'localhost'},fetch,t:x=>x,russian:false})
+  vm.runInContext(code,context)
   await new Promise(resolve=>setImmediate(resolve))
-  return {elements,requests:()=>requests}
+  return {elements,requests:()=>requests,context}
 }
+
+test('proxy configuration errors do not suggest installing the helper', async () => {
+  const code = fs.readFileSync(require.resolve('../web/management.js'),'utf8')
+  for (const [status,message,heading] of [
+    [409,'Cannot read daemon.json','Docker Engine · /etc/docker/daemon.json'],
+    [503,'Proxy helper unavailable','Connect the host helper']
+  ]) {
+    const {elements,context} = await dashboard([])
+    vm.runInContext(code,context)
+    context.fetch = async () => ({ok:false,status,text:async()=>message})
+    await elements.proxy.onclick()
+    assert.equal(elements.content.textContent,message)
+    const headings = [...elements.content.descendants()].filter(el=>el.tag==='h2')
+    assert.deepEqual(headings.map(el=>el.textContent),[heading])
+  }
+})
 
 test('live search combines names and filters locally and resets', async () => {
   const stacks = [

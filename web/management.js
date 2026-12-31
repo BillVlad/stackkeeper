@@ -95,7 +95,15 @@ function proxyHelp() {
   add(card,'h2',local('Connect the host helper','Подключение помощника на хосте'))
   add(card,'p',local('For Linux Docker Engine with systemd. Run from the updated repository on the Docker host. See README for details.',
     'Для Docker Engine на Linux с systemd. Выполните в обновлённом репозитории на хосте Docker. Подробности в README.'))
-  add(card,'pre','sudo bash install-proxy.sh\ndocker compose -f compose.yml -f compose.proxy.yml up -d --build')
+  add(card,'pre','systemctl is-active stackkeeper-proxy.service\ndoas bash install-proxy.sh\ndocker compose -f compose.yml -f compose.proxy.yml up -d')
+}
+function proxyConfigHelp() {
+  const card = add($('content'),'section')
+  add(card,'h2','Docker Engine · /etc/docker/daemon.json')
+  add(card,'p','The host helper is connected. Check the file type, permissions and JSON on the Docker host. Keep existing settings and credentials private.')
+  add(card,'pre',"stat -c '%F, %s bytes, mode %a' /etc/docker/daemon.json")
+  add(card,'p','Older helpers require {} in an empty file. Never replace a non-empty configuration.')
+  add(card,'p','After correcting the file, refresh this page.')
 }
 function renderProxy(data) {
   const card = add($('content'),'section')

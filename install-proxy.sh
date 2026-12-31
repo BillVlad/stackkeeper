@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if [[ $EUID -ne 0 ]]; then echo "Run with sudo" >&2; exit 1; fi
+if [[ $EUID -ne 0 ]]; then echo "Run as root" >&2; exit 1; fi
 command -v dockerd >/dev/null
 command -v systemctl >/dev/null
 docker build -t stackkeeper-proxy-build:local .

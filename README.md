@@ -97,11 +97,13 @@ For a rootful Linux Docker Engine using systemd, the standard `docker.service` a
 Run the following from the checked-out project on the Docker host. Review the installer before running it as root. The helper is optional. The ordinary Compose file works without it.
 
 ```sh
-sudo bash install-proxy.sh
+doas bash install-proxy.sh
 docker compose -f compose.yml -f compose.proxy.yml up -d --build
 ```
 
-Keep both `-f` arguments for future deployments. The host helper listens on a root-only Unix socket under `/run/stackkeeper-proxy`. The override mounts that directory read-only into Stackkeeper. No TCP listener or host configuration directory is exposed. To uninstall, redeploy with just `compose.yml` and disable the service with `sudo systemctl disable --now stackkeeper-proxy`. This leaves the current daemon configuration in place.
+Keep both `-f` arguments for future deployments. The host helper listens on a root-only Unix socket under `/run/stackkeeper-proxy`. The override mounts that directory read-only into Stackkeeper. No TCP listener or host configuration directory is exposed. To uninstall, redeploy with just `compose.yml` and disable the service with `doas systemctl disable --now stackkeeper-proxy`. This leaves the current daemon configuration in place.
+
+The host helper is installed separately. Updating the dashboard image does not update the helper. A missing, empty or whitespace-only `daemon.json` is treated as an empty object without writing anything on read. Older helpers require `{}` in an existing empty file. A non-empty file must contain a valid JSON object. Preserve existing settings when correcting it.
 
 In **Docker proxy**, enter the full replacement HTTP and HTTPS proxy URLs and optional comma-separated NO_PROXY entries. A typical HTTPS proxy URL is `http://proxy.example:3128`. Use HTTPS or an SSH tunnel to reach Stackkeeper. Enter the Stackkeeper password and confirm. Existing URLs are never returned to the browser. **Remove proxy** clears the daemon's JSON proxy section. Environment variables set elsewhere may still take effect.
 

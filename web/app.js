@@ -16,7 +16,11 @@ async function request(path, data) {
     if ($('editor').open || $('creator').open) throw Error(t('Session expired. Copy your edits before signing in again.'))
     location.replace('/login')
   }
-  if (!response.ok) throw Error(t((await response.text()).trim()))
+  if (!response.ok) {
+    const error = Error(t((await response.text()).trim()))
+    error.status = response.status
+    throw error
+  }
   return response
 }
 function table(parent, headers, rows) {
@@ -402,7 +406,8 @@ async function load(next=view) {
   } catch(e) {
     if (n===generation) {
       $('content').textContent = t(e.message)
-      if (view==='proxy') proxyHelp()
+      if (view==='proxy' && e.status===503) proxyHelp()
+      if (view==='proxy' && e.status===409) proxyConfigHelp()
     }
   }
 }
