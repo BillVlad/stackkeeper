@@ -28,9 +28,7 @@ function table(parent, headers, rows) {
     const tr = body.insertRow()
     for (const [index,item] of row.entries()) {
       const td = tr.insertCell()
-      if (item instanceof Node) td.append(item)
-      else if (item && ['State','Health'].includes(headers[index])) add(td,'span',t(item[0].toUpperCase()+item.slice(1)),item)
-      else if (headers[index]==='Type') td.textContent = t(item)
+      if (headers[index]==='Type') td.textContent = t(item)
       else td.textContent = item || (item === 0 ? '0' : '—')
     }
   }
@@ -80,72 +78,136 @@ function renderStacks() {
   if (!items.length) add($('content'),'section',t(stacksData.length ? 'No stacks match these filters.' : 'No Compose files found in first-level stack directories.'))
   $('outdated').disabled = $('all').disabled = busy || filtered || !items.some(x => !x.Self && !x.Skip)
   $('all').title = filtered ? t('Reset filters to update all stacks') : ''
-  for (const item of items) {
-    const card = add($('content'),'section')
-    const row = add(card,'div','','row')
-    const info = add(row,'div','','info')
-    const h = add(info,'h2',item.Name)
-    if(item.Skip) add(h,'small',t('Pinned · skipped in bulk'))
-    if (item.Self) add(h,'small',t('Self · protected'))
-    add(info,'code',item.Path)
-    const report=reports.get(item.Name)
-    if(report) {
-      add(h,'small',t(report.State))
-      for(const [service,v] of Object.entries(report.Services)) add(info,'small',service+' · '+t(v.State)+(v.Detail?' · '+t(v.Detail):''))
+  for (const item of items) stackCard(item,filtered)
+}
+
+function actionButton(parent,label,onclick,disabled=false,style='') {
+  const button = add(parent,'button',t(label),style ? 'action '+style : 'action')
+  button.disabled = busy || disabled
+  button.onclick = onclick
+}
+
+function stackMenu(parent,item) {
+  const menu = add(parent,'details','','stack-menu')
+  menu.name = 'stack-actions'
+  const trigger = add(menu,'summary','⋯')
+  trigger.setAttribute('aria-label','Stack actions · '+item.Name)
+  const panel = add(menu,'div')
+  panel.onclick = () => { menu.open = false }
+  menu.onkeydown = e => {
+    if (e.key==='Escape') {
+      menu.open = false
+      trigger.focus()
     }
-    const check=add(row,'button',t('Check updates'),'action')
-    check.onclick=()=>checkUpdates(item.Name)
-    if(report) add(row,'button',t('Force refresh'),'action').onclick=()=>checkUpdates(item.Name,true)
-    if (!item.Self) {
-      const tools = add(card,'div','','controls')
-      for (const action of ['start','stop','restart']) {
-        const label = t(action[0].toUpperCase()+action.slice(1))
-        const button = add(tools,'button',label,'action '+action)
-        button.disabled = busy || !item.Project || (action!=='start' && !item.Containers?.length)
-        button.onclick = () => {
-          if (action==='start' || confirm(label+' '+item.Name+'?')) run(action,item.Name)
-        }
-      }
-      for(const [action,label] of [['apply','Apply'],['dry','Dry run']]){
-        const b=add(tools,'button',t(label),'action')
-        b.disabled=busy||!item.Project
-        b.onclick=()=>run(action,item.Name)
-      }
-      const edit = add(tools,'button',t('Edit Compose'),'action edit')
-      edit.disabled = busy
-      edit.onclick = () => openEditor(item)
-      const b = add(tools,'button',t('Update'),'action primary')
-      b.disabled = busy || !item.Project
-      b.onclick = () => run('update',item.Name)
-      const remove = add(tools,'button',t('Remove'),'action stop')
-      remove.hidden=readOnly
-      remove.disabled = busy || !item.Project
-      remove.onclick = () => confirmRemoval(item)
+  }
+  actionButton(panel,'Edit Compose',()=>openEditor(item))
+  actionButton(panel,'Dry run',()=>run('dry',item.Name),!item.Project)
+  actionButton(panel,'Apply',()=>run('apply',item.Name),!item.Project)
+  for (const label of ['Start','Restart','Stop']) {
+    const action = label.toLowerCase()
+    actionButton(panel,label,()=>{
+      if (action==='start' || confirm(t(label)+' '+item.Name+'?')) run(action,item.Name)
+    },!item.Project || (action!=='start' && !item.Containers?.length),action)
+  }
+  if (!readOnly) actionButton(panel,'Remove',()=>confirmRemoval(item),!item.Project,'stop')
+}
+document.addEventListener('click',e=>{
+  const menu = document.querySelector('.stack-menu[open]')
+  if (menu && !menu.contains(e.target)) menu.open = false
+})
+
+function stackCard(item,filtered) {
+  const card = add($('content'),'section','','stack-card')
+  const heading = add(card,'div','','stack-heading')
+  add(heading,'h2',item.Name)
+  const containers = item.Containers || []
+  if (item.Status.Code || !item.Project || !item.Containers) {
+    add(heading,'small',t('Error'),'failed')
+  } else if (containers.length) {
+    let running = 0, unhealthy = false
+    for (const c of containers) {
+      if (c.State==='running') running++
+      if (c.Health==='unhealthy') unhealthy = true
     }
-    if(item.Project) add(row,'button',t('Stack logs')).onclick=()=>showLogs(item.Name,{Name:item.Name,ID:''})
-    message(card,item.Status)
-    if (item.Containers?.length) table(card,['Service','Container','Image','State','Health',''],item.Containers.map(c=>{
-      const button = document.createElement('button')
-      button.textContent = t('Logs')
-      button.disabled = !c.ID
-      button.onclick = () => showLogs(item.Name,c)
-      const links=document.createElement('div')
-      links.className='controls'
-      links.append(button)
-      for(const port of new Set((c.Publishers||[]).filter(p=>p.Protocol==='tcp'&&p.PublishedPort>0&&p.PublishedPort<=65535).map(p=>p.PublishedPort))){
-        const a=add(links,'a',String(port))
-        a.href='http://'+location.hostname+':'+port
-        a.target='_blank'
-        a.rel='noopener noreferrer'
+    const state = running===containers.length ? 'running' : running ? 'partial' : 'exited'
+    const ratio = running+'/'+containers.length
+    const badge = add(heading,'small',ratio,'running-count '+(unhealthy?'unhealthy':state))
+    badge.title = t('Running')+' '+ratio+(unhealthy?' · '+t('Unhealthy'):'')
+    badge.setAttribute('aria-label',badge.title)
+  }
+  if (!item.Self) stackMenu(heading,item)
+  add(card,'code',item.Path,'stack-path')
+
+  const report = reports.get(item.Name)
+  if (item.Self || item.Skip || report) {
+    const tags = add(card,'div','','stack-tags')
+    if (item.Self) add(tags,'small',t('Self · protected'))
+    if (item.Skip) add(tags,'small',t('Pinned · skipped in bulk'))
+    if (report) {
+      const details = add(tags,'details','','image-report')
+      add(details,'summary',t(report.State),report.State==='Update available'?'partial':'')
+      for (const [service,v] of Object.entries(report.Services)) {
+        add(details,'div',service+' · '+t(v.State)+(v.Detail?' · '+t(v.Detail):''))
       }
-      if(!item.Self&&c.Service) for(const [action,label] of [['restart','Restart'],['stop','Stop'],['update','Update']]){
-        const b=add(links,'button',t(label),'action')
-        b.disabled=busy
-        b.onclick=()=>{if(confirm(t(label)+' '+item.Name+' / '+c.Service+'?'))run(action,item.Name,null,c.Service)}
-      }
-      return [c.Service,c.Name,c.Image,c.State,c.Health,links]
-    }))
-    else if (!item.Status.Code && item.Project) add(card,'p',t('No containers'))
+      actionButton(details,'Force refresh',()=>checkUpdates(item.Name,true))
+    }
+  }
+  message(card,item.Status)
+  const list = add(card,'div','','service-list')
+  if (!containers.length && !item.Status.Code && item.Project) add(list,'p',t('No containers'))
+  let group = list
+  for (const [index,c] of containers.entries()) {
+    if (index===3 && !filtered) {
+      group = add(list,'details','','more-containers')
+      add(group,'summary',t('Containers')+' · '+containers.length)
+    }
+    serviceRow(group,item,c)
+  }
+
+  const tools = add(card,'div','','stack-footer')
+  actionButton(tools,'Check updates',()=>checkUpdates(item.Name))
+  if (item.Project) add(tools,'button',t('Stack logs')).onclick = ()=>showLogs(item.Name,{Name:item.Name,ID:''})
+  if (!item.Self) actionButton(tools,'Update',()=>run('update',item.Name),!item.Project,'primary')
+}
+
+function stateLabel(state) {
+  return t(state[0].toUpperCase()+state.slice(1))
+}
+function serviceRow(parent,item,c) {
+  const details = add(parent,'details','','service')
+  const summary = add(details,'summary')
+  const info = add(summary,'span','','service-info')
+  add(info,'b',c.Service || c.Name)
+  add(info,'code',c.Image)
+  const ports = new Set()
+  for (const p of c.Publishers || []) {
+    if (p.Protocol==='tcp' && p.PublishedPort>0 && p.PublishedPort<=65535) ports.add(p.PublishedPort)
+  }
+  if (ports.size) {
+    const links = add(summary,'span','','ports')
+    for (const port of ports) {
+      const link = add(links,'a',':'+port)
+      link.href = 'http://'+location.hostname+':'+port
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+    }
+  }
+  const status = c.State==='running' && c.Health ? c.Health : c.State || 'unknown'
+  add(summary,'small',stateLabel(status),status)
+  const body = add(details,'div','','service-body')
+  add(body,'code',c.Name)
+  if (c.Health) add(body,'div',stateLabel(c.State || 'unknown')+' · '+stateLabel(c.Health))
+  const actions = add(body,'div','','service-actions')
+  const logs = add(actions,'button',t('Logs'))
+  logs.disabled = !c.ID
+  logs.onclick = ()=>showLogs(item.Name,c)
+  if (!item.Self && c.Service) {
+    for (const label of ['Restart','Stop','Update']) {
+      const action = label.toLowerCase()
+      actionButton(actions,label,()=>{
+        if (confirm(t(label)+' '+item.Name+' / '+c.Service+'?')) run(action,item.Name,null,c.Service)
+      },false,action)
+    }
   }
 }
 $('state').onchange = $('health').onchange = renderStacks
@@ -322,6 +384,7 @@ async function load(next=view) {
   $('filters').hidden = true
   $('outdated').disabled = $('all').disabled = true
   $('error').textContent = ''
+  $('content').classList.toggle('stack-grid',stacks)
   $('content').textContent = t('Reading Docker…')
   try {
     const data = await (await request('/api/'+view)).json()

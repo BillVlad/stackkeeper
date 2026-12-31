@@ -4,25 +4,43 @@ const vm = require('node:vm')
 const fs = require('node:fs')
 
 class Element {
+  constructor(tag) { this.tag = tag }
   value = ''
   children = []
-  classList = { toggle() {} }
+  classList = { toggle: (cls,on) => { this.className = on ? cls : '' } }
   setAttribute() {}
   append(el) { this.children.push(el) }
   replaceChildren() { this.children = [] }
-  createTHead() { return new Element() }
-  createTBody() { return new Element() }
-  insertRow() { return new Element() }
-  insertCell() { return new Element() }
+  *descendants() {
+    for (const child of this.children) {
+      yield child
+      yield* child.descendants()
+    }
+  }
+  find(cls) { return [...this.descendants()].find(el=>el.className===cls) }
+  buttons() { return [...this.descendants()].filter(el=>el.tag==='button').map(el=>el.textContent) }
 }
 
-test('live search combines names and filters locally and resets', async () => {
+async function dashboard(stacks,readOnly=false) {
   const elements = {}
   const document = {
     getElementById: id => elements[id] ??= new Element(),
-    querySelector: () => ({}),
-    createElement: () => new Element()
+    querySelector: () => ({content:String(readOnly)}),
+    addEventListener() {},
+    createElement: tag => new Element(tag)
   }
+  let requests = 0
+  const fetch = async () => {
+    requests++
+    return {ok:true, json:async () => stacks}
+  }
+  const code = fs.readFileSync(require.resolve('../web/app.js'),'utf8')
+  vm.runInNewContext(code,{document,window:{},location:{hostname:'localhost'},fetch,t:x=>x,russian:false})
+  await new Promise(resolve=>setImmediate(resolve))
+  return {elements,requests:()=>requests}
+}
+
+test('live search combines names and filters locally and resets', async () => {
   const stacks = [
     {Name:'Demo',Project:'my-stack',Status:{Code:0},Containers:[
       {Name:'api-Test-1',State:'running',Health:'healthy'},
@@ -30,14 +48,7 @@ test('live search combines names and filters locally and resets', async () => {
     ]},
     {Name:'Empty',Project:'empty',Status:{Code:0},Containers:[]}
   ]
-  let requests = 0
-  const fetch = async () => {
-    requests++
-    return {ok:true, json:async () => stacks}
-  }
-  const code = fs.readFileSync(require.resolve('../web/app.js'),'utf8')
-  vm.runInNewContext(code,{document,window:{},Node:Element,fetch,t:x=>x,russian:false})
-  await new Promise(resolve=>setImmediate(resolve))
+  const {elements,requests} = await dashboard(stacks)
   const {search,reset,content,state,health,all} = elements
   function check(text,count) {
     search.value = text
@@ -58,5 +69,46 @@ test('live search combines names and filters locally and resets', async () => {
   assert.equal(search.value,'')
   assert.equal(content.children.length,2)
   assert.equal(all.disabled,false)
-  assert.equal(requests,1)
+  assert.equal(requests(),1)
+})
+
+test('stack cards expose ports and service controls and reveal all matches', async () => {
+  const port = {Protocol:'tcp',PublishedPort:8080}
+  const containers = ['api','db','cache','worker'].map((name,i)=>({
+    Name:name+'-1',ID:name,Service:name,State:i?'running':'exited',Image:name+':latest',
+    Publishers:i?[]:[port,port,{Protocol:'udp',PublishedPort:53}]
+  }))
+  const {elements:{content,search,health}} = await dashboard([
+    {Name:'Demo',Project:'demo',Status:{Code:0},Containers:containers}
+  ])
+  assert.equal(content.className,'stack-grid')
+  const [card] = content.children
+  assert.equal(card.className,'stack-card')
+  assert.equal(card.find('running-count partial').textContent,'3/4')
+  assert.ok(card.find('stack-menu').buttons().includes('Remove'))
+  assert.deepEqual(card.find('service-actions').buttons(),['Logs','Restart','Stop','Update'])
+  assert.deepEqual(card.find('ports').children.map(link=>link.href),['http://localhost:8080'])
+  assert.ok(card.find('more-containers').find('service'))
+  search.value = 'worker'
+  search.oninput()
+  assert.equal(content.find('more-containers'),undefined)
+  assert.equal([...content.descendants()].filter(el=>el.className==='service').length,4)
+  containers[3].Health = 'unhealthy'
+  search.value = ''
+  search.oninput()
+  assert.ok(content.find('running-count unhealthy').title.includes('Unhealthy'))
+  health.value = 'Unhealthy'
+  health.onchange()
+  assert.equal(content.find('more-containers'),undefined)
+  assert.ok(content.find('unhealthy'))
+})
+
+test('cards preserve self protection, pinning and file read-only mode', async () => {
+  const stack = {Name:'Demo',Project:'demo',Status:{Code:0},Containers:[{Name:'api',Service:'web',State:'running'}]}
+  const {elements:{content,all}} = await dashboard([{...stack,Self:true},{...stack,Skip:true}],true)
+  const [self,pinned] = content.children
+  assert.deepEqual(self.buttons(),['Logs','Check updates','Stack logs'])
+  assert.ok(!pinned.buttons().includes('Remove'))
+  assert.ok(pinned.buttons().includes('Update'))
+  assert.equal(all.disabled,true)
 })
