@@ -47,6 +47,8 @@ section{padding:14px}
 }
 #filters:not([hidden]){display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:22px}
 select{background:white;border:1px solid #ced8e1;padding:8px;border-radius:8px;color:inherit;font:inherit;margin-left:5px}
+input[type=search],#removePassword{font:inherit;color:inherit;background:white;border:1px solid #ced8e1;border-radius:8px;padding:9px 12px}
+#search{flex:1 1 235px;min-width:0;font-size:14px}
 #count{margin-left:auto;font-size:14px;color:#586c80}
 #editor{width:min(920px,96vw);max-width:96vw;max-height:95dvh}
 #editor .row{justify-content:flex-end;margin-top:18px}
@@ -56,6 +58,9 @@ select{background:white;border:1px solid #ced8e1;padding:8px;border-radius:8px;c
 #language{margin-left:auto;background:#254257;border-color:#416076;color:#fff}
 #logout{margin-left:0}
 .logTools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px}
+.logTools label:has(#findLogs){display:flex;align-items:center;gap:8px;flex:1 1 270px;min-width:0}
+#findLogs{flex:1;min-width:0;padding-block:8px}
+#download{margin-left:auto}
 .start{color:#08745c}
 .stop,.dead{color:#b63333}
 #viewer{width:min(1060px,96vw);max-width:96vw;max-height:96dvh}
@@ -84,7 +89,7 @@ select{background:white;border:1px solid #ced8e1;padding:8px;border-radius:8px;c
   body{background:#0d1622;color:#edf3fa}
   header{background:#101f30;border-bottom:1px solid #2b3c50}
   section,dialog{background:#172536;border-color:#304359}
-  button,select,#stackName{background:#213449;color:#e2ecf6;border-color:#405670}
+  button,select,#stackName,#findLogs{background:#213449;color:#e2ecf6;border-color:#405670}
   nav button{background:transparent;color:#becdda}
   nav .active{background:#234454;color:#96f5d5}
   .primary{background:#107860;color:white;border-color:#289780}
@@ -103,8 +108,6 @@ select{background:white;border:1px solid #ced8e1;padding:8px;border-radius:8px;c
   input{accent-color:#55d7ae}
 }
 @media(max-width:550px){#createForm .row button{flex:1 1 100%}#discard{order:3}}
-#search,#removePassword{font:inherit;color:inherit;background:white;border:1px solid #ced8e1;border-radius:8px;padding:9px 12px}
-#search{flex:1 1 235px;min-width:0;font-size:14px}
 #removeForm{margin:0;text-align:left}
 #removeForm label,#removeName{display:block;margin:16px 0 6px;overflow-wrap:anywhere}
 #removePassword{width:100%}
